@@ -1,0 +1,323 @@
+2026-12-20 12:49:20.138 +08:00 START COM26 115200 8N1 | N=normal S=snow B=black R=reset Q=quit
+2026-12-20 12:49:20.144 +08:00 CONNECTED COM26
+2026-12-20 12:49:23.397 +08:00 RX I (111) esp_image: segment 1: paddr=00030f9c vaddr=3fcafe00 sizeI (17600) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:49:28.416 +08:00 RX I (22600) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:49:28.418 +08:00 RX I (22600) app: [DIAG] BEFORE LCD RESET: SDA=0 SCL=1 RST=1
+2026-12-20 12:49:28.508 +08:00 RX I (22683) bsp_lcd: [DIAG] TE 4 periods=65871 us, approx 61 Hz
+2026-12-20 12:49:28.585 +08:00 RX I (22783) bsp_lcd: [DIAG] RST asserted: IO15=0
+2026-12-20 12:49:28.834 +08:00 RX I (23033) bsp_lcd: [DIAG] RST released: IO15=1
+2026-12-20 12:49:29.251 +08:00 RX I (23433) lcd_panel.axs15231b: send init commands success
+2026-12-20 12:49:29.297 +08:00 RX I (23460) bsp_lcd: 检测到连续 TE 边沿（IO21）
+2026-12-20 12:49:29.344 +08:00 RX I (23542) bsp_lcd: [DIAG] TE 4 periods=65851 us, approx 61 Hz
+2026-12-20 12:49:29.391 +08:00 RX I (23592) bsp_lcd: 清屏数据发送完成（172x640）
+2026-12-20 12:49:29.498 +08:00 RX I (23684) app: [DIAG] AFTER LCD RESET: ESP_OK
+2026-12-20 12:49:29.500 +08:00 RX I (23684) bsp_i2c: [DIAG] before probe SDA(IO17)=0 SCL(IO18)=1
+2026-12-20 12:49:29.502 +08:00 RX E (23684) i2c.master: I2C hardware timeout detected
+2026-12-20 12:49:29.504 +08:00 RX E (23687) i2c.master: probe device timeout. Please check if xfer_timeout_ms and pull-ups are correctly set up
+2026-12-20 12:49:29.505 +08:00 RX I (23697) bsp_i2c: [DIAG] probe 0x3B=ESP_ERR_TIMEOUT SDA=0 SCL=1
+2026-12-20 12:49:29.507 +08:00 RX W (23703) bsp_i2c: I²C 0x3B  AXS15231B 触摸 无应答
+2026-12-20 12:49:29.544 +08:00 RX E (23728) i2c.master: probe device timeout. Please check if xfer_timeout_ms and pull-ups are correctly set up
+2026-12-20 12:49:29.546 +08:00 RX I (23728) bsp_i2c: [DIAG] probe 0x70=ESP_ERR_TIMEOUT SDA=0 SCL=1
+2026-12-20 12:49:29.548 +08:00 RX W (23732) bsp_i2c: I²C 0x70  TCA9538 扩展器/拨码 无应答
+2026-12-20 12:49:29.869 +08:00 RX I (24058) app: [DIAG] UI AFTER RESET: N=normal S=snow B=black
+2026-12-20 12:49:34.878 +08:00 RX I (29058) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:49:39.870 +08:00 RX I (34058) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:49:43.513 +08:00 MARK SNOW
+2026-12-20 12:49:44.855 +08:00 RX I (39058) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:49:49.878 +08:00 RX I (44058) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:49:54.882 +08:00 RX I (49058) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:49:55.501 +08:00 DISCONNECTED COM26 : 端口被关闭。 Retrying...
+2026-12-20 12:49:56.031 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:49:56.544 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:49:57.055 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:49:57.569 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:49:58.085 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:49:58.600 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:49:59.115 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:49:59.626 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:50:00.138 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:50:00.652 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:50:01.168 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:50:01.682 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:50:02.194 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:50:02.712 +08:00 CONNECTED COM26
+2026-12-20 12:50:02.714 +08:00 RX  : 0x01 (3V)
+2026-12-20 12:50:02.717 +08:00 RX ESP-ROM:esp32s3-20210327
+2026-12-20 12:50:02.718 +08:00 RX Build:Mar 27 2021
+2026-12-20 12:50:02.722 +08:00 RX rst:0x15 (USB_UART_CHIP_RESET),boot:0x29 (SPI_FAST_FLASH_BOOT)
+2026-12-20 12:50:02.725 +08:00 RX Saved PC:0x40393656
+2026-12-20 12:50:02.727 +08:00 RX SPIWP:0xee
+2026-12-20 12:50:02.728 +08:00 RX mode:DIO, clock div:1
+2026-12-20 12:50:02.733 +08:00 RX load:0x3fce2820,len:0x14f0
+2026-12-20 12:50:02.736 +08:00 RX load:0x403c8700,len:0xd24
+2026-12-20 12:50:02.738 +08:00 RX load:0x403cb700,len:0x2eec
+2026-12-20 12:50:02.740 +08:00 RX entry 0x403c8924
+2026-12-20 12:50:02.743 +08:00 RX I (24) boot: ESP-IDF v5.5.5 2nd stage bootloader
+2026-12-20 12:50:02.746 +08:00 RX I (24) boot: compile time Dec 20 2026 12:31:29
+2026-12-20 12:50:02.747 +08:00 RX I (25) boot: Multicore bootloader
+2026-12-20 12:50:02.749 +08:00 RX I (25) boot: chip revision: v0.2
+2026-12-20 12:50:02.751 +08:00 RX I (28) boot: efuse block revision: v1.3
+2026-12-20 12:50:02.755 +08:00 RX I (31) boot.esp32s3: Boot SPI Speed : 80MHz
+2026-12-20 12:50:02.756 +08:00 RX I (35) boot.esp32s3: SPI Mode       : DIO
+2026-12-20 12:50:02.759 +08:00 RX I (39) boot.esp32s3: SPI Flash Size : 16MB
+2026-12-20 12:50:02.761 +08:00 RX I (43) boot: Enabling RNG early entropy source...
+2026-12-20 12:50:02.763 +08:00 RX I (47) boot: Partition Table:
+2026-12-20 12:50:02.801 +08:00 RX I (50) boot: ## Label            Usage          Type ST Offset   Length
+2026-12-20 12:50:02.802 +08:00 RX I (56) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+2026-12-20 12:50:02.806 +08:00 RX I (63) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+2026-12-20 12:50:02.809 +08:00 RX I (69) boot:  2 factory          factory app      00 00 00010000 00800000
+2026-12-20 12:50:02.811 +08:00 RX I (76) boot: End of partition table
+2026-12-20 12:50:02.812 +08:00 RX I (79) esp_image: segment 0: paddr=00010020 vaddr=3c050020 size=20f74h (135028) map
+2026-12-20 12:50:02.846 +08:00 RX I (111) esp_image: segment 1: paddr=00030f9c vaddr=3fcafe00 size=039bch ( 14780) load
+2026-12-20 12:50:02.850 +08:00 RX I (115) esp_image: segment 2: paddr=00034960 vaddr=40374000 size=0b6b8h ( 46776) load
+2026-12-20 12:50:02.856 +08:00 RX I (126) esp_image: segment 3: paddr=00040020 vaddr=42000020 size=4d694h (317076) map
+2026-12-20 12:50:02.894 +08:00 RX I (184) esp_image: segment 4: paddr=0008d6bc vaddr=4037f6b8 size=20640h (132672) load
+2026-12-20 12:50:02.940 +08:00 RX I (214) esp_image: segment 5: paddr=000add04 vaddr=50000000 size=00020h (    32) load
+2026-12-20 12:50:02.943 +08:00 RX I (231) boot: Loaded app from partition at offset 0x10000
+2026-12-20 12:50:02.946 +08:00 RX I (231) boot: Disabling RNG early entropy source...
+2026-12-20 12:50:02.987 +08:00 RX I (241) octal_psram: vendor id    : 0x0d (AP)
+2026-12-20 12:50:02.989 +08:00 RX I (241) octal_psram: dev id       : 0x02 (generation 3)
+2026-12-20 12:50:02.990 +08:00 RX I (241) octal_psram: density      : 0x03 (64 Mbit)
+2026-12-20 12:50:02.992 +08:00 RX I (243) octal_psram: good-die     : 0x01 (Pass)
+2026-12-20 12:50:02.994 +08:00 RX I (248) octal_psram: Latency      : 0x01 (Fixed)
+2026-12-20 12:50:02.995 +08:00 RX I (252) octal_psram: VCC          : 0x01 (3V)
+2026-12-20 12:50:02.997 +08:00 RX I (256) octal_psram: SRF          : 0x01 (Fast Refresh)
+2026-12-20 12:50:02.998 +08:00 RX I (261) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+2026-12-20 12:50:02.999 +08:00 RX I (266) octal_psram: BurstLen     : 0x01 (32 Byte)
+2026-12-20 12:50:02.999 +08:00 RX I (270) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+2026-12-20 12:50:03.004 +08:00 RX I (276) octal_psram: DriveStrength: 0x00 (1/1)
+2026-12-20 12:50:03.006 +08:00 RX I (280) MSPI Timing: Enter psram timing tuning
+2026-12-20 12:50:03.007 +08:00 RX I (285) esp_psram: Found 8MB PSRAM device
+2026-12-20 12:50:03.009 +08:00 RX I (288) esp_psram: Speed: 80MHz
+2026-12-20 12:50:03.012 +08:00 RX I (291) cpu_start: Multicore app
+2026-12-20 12:50:03.420 +08:00 RX I (707) esp_psram: SPI SRAM memory test OK
+2026-12-20 12:50:03.468 +08:00 RX I (715) cpu_start: GPIO 44 and 43 are used as console UART I/O pins
+2026-12-20 12:50:03.469 +08:00 RX I (716) cpu_start: Pro cpu start user code
+2026-12-20 12:50:03.471 +08:00 RX I (716) cpu_start: cpu freq: 240000000 Hz
+2026-12-20 12:50:03.473 +08:00 RX I (717) app_init: Application information:
+2026-12-20 12:50:03.476 +08:00 RX I (721) app_init: Project name:     lcd349_v2_lvgl_test
+2026-12-20 12:50:03.477 +08:00 RX I (726) app_init: App version:      06e9221
+2026-12-20 12:50:03.479 +08:00 RX I (730) app_init: Compile time:     Dec 20 2026 12:48:05
+2026-12-20 12:50:03.480 +08:00 RX I (735) app_init: ELF file SHA256:  a36e8e5fd...
+2026-12-20 12:50:03.482 +08:00 RX I (739) app_init: ESP-IDF:          v5.5.5
+2026-12-20 12:50:03.485 +08:00 RX I (743) efuse_init: Min chip rev:     v0.0
+2026-12-20 12:50:03.486 +08:00 RX I (747) efuse_init: Max chip rev:     v0.99 
+2026-12-20 12:50:03.489 +08:00 RX I (751) efuse_init: Chip rev:         v0.2
+2026-12-20 12:50:03.491 +08:00 RX I (755) heap_init: Initializing. RAM available for dynamic allocation:
+2026-12-20 12:50:03.493 +08:00 RX I (761) heap_init: At 3FCC4458 len 000252B8 (148 KiB): RAM
+2026-12-20 12:50:03.495 +08:00 RX I (766) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+2026-12-20 12:50:03.497 +08:00 RX I (771) heap_init: At 600FE000 len 00001FE8 (7 KiB): RTCRAM
+2026-12-20 12:50:03.501 +08:00 RX I (777) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+2026-12-20 12:50:03.503 +08:00 RX I (784) spi_flash: detected chip: generic
+2026-12-20 12:50:03.505 +08:00 RX I (787) spi_flash: flash io: dio
+2026-12-20 12:50:03.506 +08:00 RX I (790) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+2026-12-20 12:50:03.545 +08:00 RX I (796) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+2026-12-20 12:50:03.546 +08:00 RX I (803) main_task: Started on CPU0
+2026-12-20 12:50:03.547 +08:00 RX I (806) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+2026-12-20 12:50:03.549 +08:00 RX I (814) main_task: Calling app_main()
+2026-12-20 12:50:03.551 +08:00 RX I (817) bsp_lcd: 背光 PWM：IO8  25000 Hz / 10 bit，初始 0%（灭）
+2026-12-20 12:50:03.552 +08:00 RX I (825) lcd_panel.axs15231b: LCD panel create success, version: 1.0.1
+2026-12-20 12:50:03.654 +08:00 RX I (930) bsp_lcd: [DIAG] RST asserted: IO15=0
+2026-12-20 12:50:03.918 +08:00 RX I (1180) bsp_lcd: [DIAG] RST released: IO15=1
+2026-12-20 12:50:04.290 +08:00 RX I (1580) lcd_panel.axs15231b: send init commands success
+2026-12-20 12:50:04.336 +08:00 RX I (1607) bsp_lcd: 检测到连续 TE 边沿（IO21）
+2026-12-20 12:50:04.414 +08:00 RX I (1690) bsp_lcd: [DIAG] TE 4 periods=65922 us, approx 61 Hz
+2026-12-20 12:50:04.460 +08:00 RX I (1741) bsp_lcd: 清屏数据发送完成（172x640）
+2026-12-20 12:50:04.462 +08:00 RX I (1741) bsp_lcd: QSPI 屏就绪：原生 172x640  CS=IO9 SCLK=IO10 D0..D3=IO12/11/13/14  mode=3  10 MHz
+2026-12-20 12:50:04.464 +08:00 RX I (1744) app: 
+2026-12-20 12:50:04.467 +08:00 RX I (1745) app: ==============================================================
+2026-12-20 12:50:04.470 +08:00 RX I (1752) app:   ESP32-S3-LCD-3.49 V2.0 (AXS15231B 172x640 QSPI)
+2026-12-20 12:50:04.507 +08:00 RX I (1758) app:   屏  : AXS15231B 原生 172x640  →  逻辑 640x172（转 90° 横屏）
+2026-12-20 12:50:04.510 +08:00 RX I (1765) app:   CS=IO9 SCLK=IO10 D0..D3=IO12/11/13/14  RST=IO15  BL=IO8
+2026-12-20 12:50:04.511 +08:00 RX I (1772) app: ==============================================================
+2026-12-20 12:50:04.513 +08:00 RX I (1779) app: 芯片: ESP32-S3, 2 core(s), rev v0.2
+2026-12-20 12:50:04.514 +08:00 RX I (1783) app: PSRAM: 8192 KB   内部RAM剩余: 120 KB
+2026-12-20 12:50:04.515 +08:00 RX W (1788) app: 复位原因: USB 外设复位（用 RTS/DTR 触发，或 USB 重新枚举）
+2026-12-20 12:50:04.517 +08:00 RX I (1797) bsp_i2c: [DIAG] before probe SDA(IO17)=0 SCL(IO18)=1
+2026-12-20 12:50:04.554 +08:00 RX E (1822) i2c.master: probe device timeout. Please check if xfer_timeout_ms and pull-ups are correctly set up
+2026-12-20 12:50:04.557 +08:00 RX I (1822) bsp_i2c: [DIAG] probe 0x3B=ESP_ERR_TIMEOUT SDA=0 SCL=1
+2026-12-20 12:50:04.559 +08:00 RX W (1826) bsp_i2c: I²C 0x3B  AXS15231B 触摸 无应答
+2026-12-20 12:50:04.560 +08:00 RX E (1851) i2c.master: probe device timeout. Please check if xfer_timeout_ms and pull-ups are correctly set up
+2026-12-20 12:50:04.601 +08:00 RX I (1851) bsp_i2c: [DIAG] probe 0x70=ESP_ERR_TIMEOUT SDA=0 SCL=1
+2026-12-20 12:50:04.603 +08:00 RX W (1855) bsp_i2c: I²C 0x70  TCA9538 扩展器/拨码 无应答
+2026-12-20 12:50:04.604 +08:00 RX I (1860) app: [DIAG] Direct DMA: RED GREEN BLUE WHITE BLACK, no LVGL
+2026-12-20 12:50:04.647 +08:00 RX I (1917) bsp_lcd: [DIAG] COLOR RED sent, hold 1s
+2026-12-20 12:50:05.692 +08:00 RX I (2967) bsp_lcd: [DIAG] COLOR GREEN sent, hold 1s
+2026-12-20 12:50:06.750 +08:00 RX I (4017) bsp_lcd: [DIAG] COLOR BLUE sent, hold 1s
+2026-12-20 12:50:07.782 +08:00 RX I (5067) bsp_lcd: [DIAG] COLOR WHITE sent, hold 1s
+2026-12-20 12:50:08.849 +08:00 RX I (6117) bsp_lcd: [DIAG] COLOR BLACK sent, hold 1s
+2026-12-20 12:50:09.874 +08:00 RX I (7119) bsp_lcd: LVGL v9 端口就绪：逻辑 640x172（横屏 90°），整帧 220160 B x2 缓冲，DMA 分段 64 行 x10
+2026-12-20 12:50:09.878 +08:00 RX W (7120) bsp_touch: 触摸已禁用（BSP_TP_ENABLE=0）：界面只显示，不响应触控
+2026-12-20 12:50:09.921 +08:00 RX I (7172) app_ui: 界面就绪：主界面 640x172，长按中央 5000 ms 进入设置
+2026-12-20 12:50:09.998 +08:00 RX I (7267) bsp_lcd: UI 首帧发送完成
+2026-12-20 12:50:10.325 +08:00 RX I (7587) app: [DIAG] UI BEFORE RESET: N=normal S=snow B=black; LCD reset once in 15s
+2026-12-20 12:50:15.314 +08:00 RX I (12587) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:50:15.828 +08:00 MARK SNOW
+2026-12-20 12:50:20.313 +08:00 RX I (17587) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:50:25.321 +08:00 RX I (22587) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:50:25.323 +08:00 RX I (22587) app: [DIAG] BEFORE LCD RESET: SDA=0 SCL=1 RST=1
+2026-12-20 12:50:25.398 +08:00 RX I (22670) bsp_lcd: [DIAG] TE 4 periods=65851 us, approx 61 Hz
+2026-12-20 12:50:25.508 +08:00 RX I (22770) bsp_lcd: [DIAG] RST asserted: IO15=0
+2026-12-20 12:50:25.772 +08:00 RX I (23020) bsp_lcd: [DIAG] RST released: IO15=1
+2026-12-20 12:50:26.145 +08:00 RX I (23420) lcd_panel.axs15231b: send init commands success
+2026-12-20 12:50:26.193 +08:00 RX I (23447) bsp_lcd: 检测到连续 TE 边沿（IO21）
+2026-12-20 12:50:26.270 +08:00 RX I (23529) bsp_lcd: [DIAG] TE 4 periods=65850 us, approx 61 Hz
+2026-12-20 12:50:26.316 +08:00 RX I (23579) bsp_lcd: 清屏数据发送完成（172x640）
+2026-12-20 12:50:26.409 +08:00 RX I (23671) app: [DIAG] AFTER LCD RESET: ESP_OK
+2026-12-20 12:50:26.411 +08:00 RX I (23671) bsp_i2c: [DIAG] before probe SDA(IO17)=0 SCL(IO18)=1
+2026-12-20 12:50:26.412 +08:00 RX E (23671) i2c.master: I2C hardware timeout detected
+2026-12-20 12:50:26.414 +08:00 RX E (23674) i2c.master: probe device timeout. Please check if xfer_timeout_ms and pull-ups are correctly set up
+2026-12-20 12:50:26.416 +08:00 RX I (23684) bsp_i2c: [DIAG] probe 0x3B=ESP_ERR_TIMEOUT SDA=0 SCL=1
+2026-12-20 12:50:26.418 +08:00 RX W (23690) bsp_i2c: I²C 0x3B  AXS15231B 触摸 无应答
+2026-12-20 12:50:26.455 +08:00 RX E (23715) i2c.master: probe device timeout. Please check if xfer_timeout_ms and pull-ups are correctly set up
+2026-12-20 12:50:26.457 +08:00 RX I (23715) bsp_i2c: [DIAG] probe 0x70=ESP_ERR_TIMEOUT SDA=0 SCL=1
+2026-12-20 12:50:26.459 +08:00 RX W (23719) bsp_i2c: I²C 0x70  TCA9538 扩展器/拨码 无应答
+2026-12-20 12:50:26.786 +08:00 RX I (24045) app: [DIAG] UI AFTER RESET: N=normal S=snow B=black
+2026-12-20 12:50:31.766 +08:00 RX I (29045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:50:36.796 +08:00 RX I (34045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:50:41.780 +08:00 RX I (39045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:50:46.755 +08:00 RX I (44045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:50:51.780 +08:00 RX I (49045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:50:56.766 +08:00 RX I (54045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:01.773 +08:00 RX I (59045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:06.779 +08:00 RX I (64045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:11.790 +08:00 RX I (69045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:16.761 +08:00 RX I (74045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:21.771 +08:00 RX I (79045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:26.787 +08:00 RX I (84045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:31.780 +08:00 RX I (89045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:36.782 +08:00 RX I (94045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:41.094 +08:00 MARK SNOW
+2026-12-20 12:51:41.762 +08:00 RX I (99045) app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
+2026-12-20 12:51:46.137 +08:00 DISCONNECTED COM26 : 端口被关闭。 Retrying...
+2026-12-20 12:51:46.655 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:47.170 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:47.680 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:48.189 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:48.704 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:49.216 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:49.726 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:50.240 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:50.749 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:51.260 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:51.772 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:52.279 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:52.795 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:53.310 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:53.825 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:54.337 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:54.853 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:55.363 +08:00 DISCONNECTED COM26 : 端口“COM26”不存在。 Retrying...
+2026-12-20 12:51:55.904 +08:00 CONNECTED COM26
+2026-12-20 12:51:55.916 +08:00 RX 48) octal_psram: good-die     : 0x01 (Pass)
+2026-12-20 12:51:55.925 +08:00 RX ESP-ROM:esp32s3-20210327
+2026-12-20 12:51:55.931 +08:00 RX Build:Mar 27 2021
+2026-12-20 12:51:55.935 +08:00 RX rst:0x15 (USB_UART_CHIP_RESET),boot:0x29 (SPI_FAST_FLASH_BOOT)
+2026-12-20 12:51:55.938 +08:00 RX Saved PC:0x42006d07
+2026-12-20 12:51:55.941 +08:00 RX SPIWP:0xee
+2026-12-20 12:51:55.946 +08:00 RX mode:DIO, clock div:1
+2026-12-20 12:51:55.949 +08:00 RX load:0x3fce2820,len:0x14f0
+2026-12-20 12:51:55.952 +08:00 RX load:0x403c8700,len:0xd24
+2026-12-20 12:51:55.954 +08:00 RX load:0x403cb700,len:0x2eec
+2026-12-20 12:51:55.958 +08:00 RX entry 0x403c8924
+2026-12-20 12:51:55.960 +08:00 RX I (24) boot: ESP-IDF v5.5.5 2nd stage bootloader
+2026-12-20 12:51:55.963 +08:00 RX I (24) boot: compile time Dec 20 2026 12:31:29
+2026-12-20 12:51:55.964 +08:00 RX I (25) boot: Multicore bootloader
+2026-12-20 12:51:55.965 +08:00 RX I (25) boot: chip revision: v0.2
+2026-12-20 12:51:55.966 +08:00 RX I (28) boot: efuse block revision: v1.3
+2026-12-20 12:51:55.970 +08:00 RX I (31) boot.esp32s3: Boot SPI Speed : 80MHz
+2026-12-20 12:51:55.971 +08:00 RX I (35) boot.esp32s3: SPI Mode       : DIO
+2026-12-20 12:51:55.975 +08:00 RX I (39) boot.esp32s3: SPI Flash Size : 16MB
+2026-12-20 12:51:55.977 +08:00 RX I (43) boot: Enabling RNG early entropy source...
+2026-12-20 12:51:55.979 +08:00 RX I (47) boot: Partition Table:
+2026-12-20 12:51:55.980 +08:00 RX I (50) boot: ## Label            Usage          Type ST Offset   Length
+2026-12-20 12:51:55.983 +08:00 RX I (56) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+2026-12-20 12:51:55.984 +08:00 RX I (63) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+2026-12-20 12:51:55.985 +08:00 RX I (69) boot:  2 factory          factory app      00 00 00010000 00800000
+2026-12-20 12:51:55.990 +08:00 RX I (76) boot: End of partition table
+2026-12-20 12:51:55.992 +08:00 RX I (79) esp_image: segment 0: paddr=00010020 vaddr=3c050020 size=20f74h (135028) map
+2026-12-20 12:51:56.035 +08:00 RX I (111) esp_image: segment 1: paddr=00030f9c vaddr=3fcafe00 size=039bch ( 14780) load
+2026-12-20 12:51:56.037 +08:00 RX I (115) esp_image: segment 2: paddr=00034960 vaddr=40374000 size=0b6b8h ( 46776) load
+2026-12-20 12:51:56.038 +08:00 RX I (126) esp_image: segment 3: paddr=00040020 vaddr=42000020 size=4d694h (317076) map
+2026-12-20 12:51:56.083 +08:00 RX I (184) esp_image: segment 4: paddr=0008d6bc vaddr=4037f6b8 size=20640h (132672) load
+2026-12-20 12:51:56.130 +08:00 RX I (214) esp_image: segment 5: paddr=000add04 vaddr=50000000 size=00020h (    32) load
+2026-12-20 12:51:56.131 +08:00 RX I (231) boot: Loaded app from partition at offset 0x10000
+2026-12-20 12:51:56.135 +08:00 RX I (231) boot: Disabling RNG early entropy source...
+2026-12-20 12:51:56.139 +08:00 RX I (241) octal_psram: vendor id    : 0x0d (AP)
+2026-12-20 12:51:56.141 +08:00 RX I (241) octal_psram: dev id       : 0x02 (generation 3)
+2026-12-20 12:51:56.147 +08:00 RX I (241) octal_psram: density      : 0x03 (64 Mbit)
+2026-12-20 12:51:56.150 +08:00 RX I (243) octal_psram: good-die     : 0x01 (Pass)
+2026-12-20 12:51:56.152 +08:00 RX I (248) octal_psram: Latency      : 0x01 (Fixed)
+2026-12-20 12:51:56.154 +08:00 RX I (252) octal_psram: VCC          : 0x01 (3V)
+2026-12-20 12:51:56.157 +08:00 RX I (256) octal_psram: SRF          : 0x01 (Fast Refresh)
+2026-12-20 12:51:56.193 +08:00 RX I (261) octal_psram: BurstType    : 0x01 (Hybrid Wrap)
+2026-12-20 12:51:56.194 +08:00 RX I (266) octal_psram: BurstLen     : 0x01 (32 Byte)
+2026-12-20 12:51:56.195 +08:00 RX I (270) octal_psram: Readlatency  : 0x02 (10 cycles@Fixed)
+2026-12-20 12:51:56.196 +08:00 RX I (276) octal_psram: DriveStrength: 0x00 (1/1)
+2026-12-20 12:51:56.198 +08:00 RX I (280) MSPI Timing: Enter psram timing tuning
+2026-12-20 12:51:56.199 +08:00 RX I (285) esp_psram: Found 8MB PSRAM device
+2026-12-20 12:51:56.200 +08:00 RX I (288) esp_psram: Speed: 80MHz
+2026-12-20 12:51:56.202 +08:00 RX I (291) cpu_start: Multicore app
+2026-12-20 12:51:56.612 +08:00 RX I (707) esp_psram: SPI SRAM memory test OK
+2026-12-20 12:51:56.615 +08:00 RX I (715) cpu_start: GPIO 44 and 43 are used as console UART I/O pins
+2026-12-20 12:51:56.618 +08:00 RX I (716) cpu_start: Pro cpu start user code
+2026-12-20 12:51:56.620 +08:00 RX I (716) cpu_start: cpu freq: 240000000 Hz
+2026-12-20 12:51:56.622 +08:00 RX I (717) app_init: Application information:
+2026-12-20 12:51:56.624 +08:00 RX I (721) app_init: Project name:     lcd349_v2_lvgl_test
+2026-12-20 12:51:56.629 +08:00 RX I (726) app_init: App version:      06e9221
+2026-12-20 12:51:56.632 +08:00 RX I (730) app_init: Compile time:     Dec 20 2026 12:48:05
+2026-12-20 12:51:56.674 +08:00 RX I (735) app_init: ELF file SHA256:  a36e8e5fd...
+2026-12-20 12:51:56.675 +08:00 RX I (739) app_init: ESP-IDF:          v5.5.5
+2026-12-20 12:51:56.678 +08:00 RX I (743) efuse_init: Min chip rev:     v0.0
+2026-12-20 12:51:56.681 +08:00 RX I (747) efuse_init: Max chip rev:     v0.99 
+2026-12-20 12:51:56.683 +08:00 RX I (751) efuse_init: Chip rev:         v0.2
+2026-12-20 12:51:56.685 +08:00 RX I (755) heap_init: Initializing. RAM available for dynamic allocation:
+2026-12-20 12:51:56.686 +08:00 RX I (761) heap_init: At 3FCC4458 len 000252B8 (148 KiB): RAM
+2026-12-20 12:51:56.687 +08:00 RX I (766) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM
+2026-12-20 12:51:56.690 +08:00 RX I (771) heap_init: At 600FE000 len 00001FE8 (7 KiB): RTCRAM
+2026-12-20 12:51:56.693 +08:00 RX I (777) esp_psram: Adding pool of 8192K of PSRAM memory to heap allocator
+2026-12-20 12:51:56.695 +08:00 RX I (784) spi_flash: detected chip: generic
+2026-12-20 12:51:56.697 +08:00 RX I (787) spi_flash: flash io: dio
+2026-12-20 12:51:56.699 +08:00 RX I (790) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+2026-12-20 12:51:56.702 +08:00 RX I (796) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+2026-12-20 12:51:56.705 +08:00 RX I (803) main_task: Started on CPU0
+2026-12-20 12:51:56.751 +08:00 RX I (806) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+2026-12-20 12:51:56.753 +08:00 RX I (814) main_task: Calling app_main()
+2026-12-20 12:51:56.754 +08:00 RX I (817) bsp_lcd: 背光 PWM：IO8  25000 Hz / 10 bit，初始 0%（灭）
+2026-12-20 12:51:56.756 +08:00 RX I (825) lcd_panel.axs15231b: LCD panel create success, version: 1.0.1
+2026-12-20 12:51:56.828 +08:00 RX I (930) bsp_lcd: [DIAG] RST asserted: IO15=0
+2026-12-20 12:51:57.090 +08:00 RX I (1180) bsp_lcd: [DIAG] RST released: IO15=1
+2026-12-20 12:51:57.491 +08:00 RX I (1580) lcd_panel.axs15231b: send init commands success
+2026-12-20 12:51:57.540 +08:00 RX I (1607) bsp_lcd: 检测到连续 TE 边沿（IO21）
+2026-12-20 12:51:57.617 +08:00 RX I (1690) bsp_lcd: [DIAG] TE 4 periods=65901 us, approx 61 Hz
+2026-12-20 12:51:57.664 +08:00 RX I (1741) bsp_lcd: 清屏数据发送完成（172x640）
+2026-12-20 12:51:57.666 +08:00 RX I (1741) bsp_lcd: QSPI 屏就绪：原生 172x640  CS=IO9 SCLK=IO10 D0..D3=IO12/11/13/14  mode=3  10 MHz
+2026-12-20 12:51:57.668 +08:00 RX I (1744) app: 
+2026-12-20 12:51:57.669 +08:00 RX I (1745) app: ==============================================================
+2026-12-20 12:51:57.670 +08:00 RX I (1752) app:   ESP32-S3-LCD-3.49 V2.0 (AXS15231B 172x640 QSPI)
+2026-12-20 12:51:57.672 +08:00 RX I (1758) app:   屏  : AXS15231B 原生 172x640  →  逻辑 640x172（转 90° 横屏）
+2026-12-20 12:51:57.673 +08:00 RX I (1765) app:   CS=IO9 SCLK=IO10 D0..D3=IO12/11/13/14  RST=IO15  BL=IO8
+2026-12-20 12:51:57.674 +08:00 RX I (1772) app: ==============================================================
+2026-12-20 12:51:57.711 +08:00 RX I (1779) app: 芯片: ESP32-S3, 2 core(s), rev v0.2
+2026-12-20 12:51:57.714 +08:00 RX I (1783) app: PSRAM: 8192 KB   内部RAM剩余: 120 KB
+2026-12-20 12:51:57.715 +08:00 RX W (1788) app: 复位原因: USB 外设复位（用 RTS/DTR 触发，或 USB 重新枚举）
+2026-12-20 12:51:57.716 +08:00 RX I (1797) bsp_i2c: [DIAG] before probe SDA(IO17)=0 SCL(IO18)=1
+2026-12-20 12:51:57.718 +08:00 RX E (1822) i2c.master: probe device timeout. Please check if xfer_timeout_ms and pull-ups are correctly set up
+2026-12-20 12:51:57.757 +08:00 RX I (1822) bsp_i2c: [DIAG] probe 0x3B=ESP_ERR_TIMEOUT SDA=0 SCL=1
+2026-12-20 12:51:57.759 +08:00 RX W (1826) bsp_i2c: I²C 0x3B  AXS15231B 触摸 无应答
+2026-12-20 12:51:57.762 +08:00 RX E (1851) i2c.master: probe device timeout. Please check if xfer_timeout_ms and pull-ups are correctly set up
+2026-12-20 12:51:57.763 +08:00 RX I (1851) bsp_i2c: [DIAG] probe 0x70=ESP_ERR_TIMEOUT SDA=0 SCL=1
+2026-12-20 12:51:57.764 +08:00 RX W (1855) bsp_i2c: I²C 0x70  TCA9538 扩展器/拨码 无应答
+2026-12-20 12:51:57.766 +08:00 RX I (1860) app: [DIAG] Direct DMA: RED GREEN BLUE WHITE BLACK, no LVGL
+2026-12-20 12:51:57.836 +08:00 RX I (1917) bsp_lcd: [DIAG] COLOR RED sent, hold 1s
+2026-12-20 12:51:58.882 +08:00 RX I (2967) bsp_lcd: [DIAG] COLOR GREEN sent, hold 1s
+2026-12-20 12:51:59.454 +08:00 MARK SNOW
+2026-12-20 12:51:59.915 +08:00 RX I (4017) bsp_lcd: [DIAG] COLOR BLUE sent, hold 1s
+2026-12-20 12:52:00.998 +08:00 RX I (5067) bsp_lcd: [DIAG] COLOR WHITE sent, hold 1s
+2026-12-20 12:52:02.020 +08:00 RX I (6117) bsp_lcd: [DIAG] COLOR BLACK sent, hold 1s
+2026-12-20 12:52:03.027 +08:00 RX I (7119) bsp_lcd: LVGL v9 端口就绪：逻辑 640x172（横屏 90°），整帧 220160 B x2 缓冲，DMA 分段 64 行 x10
+2026-12-20 12:52:03.030 +08:00 RX W (7120) bsp_touch: 触摸已禁用（BSP_TP_ENABLE=0）：界面只显示，不响应触控
+2026-12-20 12:52:03.074 +08:00 RX I (7172) app_ui: 界面就绪：主界面 640x172，长按中央 5000 ms 进入设置
+2026-12-20 12:52:03.166 +08:00 RX I (7269) bsp_lcd: UI 首帧发送完成
+2026-12-20 12:52:03.521 +08:00 RX I (7589) app: [DIAG] UI BEFORE RESET: N=normal S=snow B=black; LCD reset once in 15s
+2026-12-20 12:52:05.038 +08:00 STOP

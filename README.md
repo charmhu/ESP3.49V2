@@ -81,18 +81,14 @@ main.c  ── 只负责「按什么顺序初始化」
 
 ## 3. 上电流程（main.c）
 
-| 步 | 动作 | 实测耗时 | 说明 |
-|---|---|---|---|
-| 1 | `bsp_i2c_init()` + `bsp_i2c_scan()` | ~40 ms | 只探 0x3B / 0x70 |
-| 2 | `bsp_lcd_backlight_init()` | 1 ms | 占空比 0，背光**灭** |
-| 3 | `bsp_lcd_init()` | ~400 ms | GPIO 硬复位 + 发初始化命令 |
-| 4 | `bsp_lcd_lvgl_init()` | ~50 ms | **先把 GRAM 刷成全黑**，再建 LVGL |
-| 5 | `bsp_touch_init()` | ~200 ms | 4 种读法探测 |
-| 6 | `app_ui_init()` | ~10 ms | 建界面 |
-| 7 | 等 150 ms → `bsp_lcd_backlight_ramp(60%, 300)` | 450 ms | **最后才点背光** |
+1. `bsp_lcd_backlight_init()` 关闭背光，`bsp_lcd_init()` 拉低 GPIO15 并建立 QSPI。
+2. 保持复位 100 ms，释放后等 250 ms；精简初始化表在 0x11、0x29 后分别等 200、100 ms。
+3. 开启 TE 同步时检查两个上升沿。首次缺失会重试，再次缺失则告警并关闭同步，避免 R82 未贴时无法使用。随后分段发送黑屏。
+4. 初始化并扫描 I²C，创建 LVGL 显示器、触摸和 UI，此时后台刷新尚未启动。
+5. `bsp_lcd_lvgl_start()` 同步发送 UI 首帧，成功后启动刷新任务，再渐亮背光。
 
-**第 7 步的顺序是关键**：面板复位后 GRAM 是随机内容，背光一提早就看到满屏花屏。
-现在先把 GRAM 写黑、等第一帧真正刷完，再点灯，所以上电过程是「黑 → 界面」，不会闪花。
+面板初始化、清屏和首帧共用最多 4 次尝试（首次 + 3 次重试）。失败时保持背光关闭，查看串口日志。
+DMA 超时后必须等原回调才能复用缓冲。发送完成仅证明主控侧传输完成，不能证明面板显示正确。
 
 ---
 
@@ -107,7 +103,7 @@ main.c  ── 只负责「按什么顺序初始化」
 - 从第 0 行开始按顺序往下
 - LVGL 用 `LV_DISPLAY_RENDER_MODE_FULL`
 
-`bsp_lcd.c` 里的 `lcd_set_row()` 会手动补发 `0x2B` RASET，把行指针复位到期望位置。
+`bsp_lcd.c` 里的 `lcd_send_chunk()` 会手动补发 `0x2B` RASET，把行指针复位到期望位置。
 
 ### 4.2 90° 旋转的两步
 
@@ -141,7 +137,7 @@ src_h = lv_display_get_vertical_resolution(disp);              // 恒为 172
 源（PSRAM，LVGL 双缓冲之一，按行排列）
    └─ rot90_swap_strip()：按源行顺序读、内层连续 64 像素、同时做 RGB565 字节交换
         └─ 目标：内部 DMA RAM s_dma_buf（22016 B）
-             └─ lcd_set_row() + esp_lcd_panel_draw_bitmap() 推给面板
+             └─ lcd_send_chunk() 设置行窗口、发送像素、等待 DMA
 ```
 
 **为什么自己写旋转而不用 `lv_draw_sw_rotate`**：后者是列优先循环，源缓冲在 PSRAM、
@@ -255,7 +251,7 @@ sy = (BSP_LCD_V_RES - 1) - raw_x;
 
 | 现象 | 最可能的原因 | 处理 |
 |---|---|---|
-| 上电满屏花屏，之后正常 | 背光早于第一帧（已修） | 确认串口有 `GRAM 已清黑` |
+| 拔插后偶发雪花屏 | 复位、供电或 QSPI 传输异常 | 对比正常与异常时 TE、`清屏数据发送完成`、`UI 首帧发送完成` 日志，记录按 SW1 后是否恢复 |
 | 一直花屏、命令无反应、触摸正常 | data0 落错脚 | 查 `BSP_LCD_SWAP_D0_D1` 与 R47/R48 |
 | 图像内容对但花屏 | 旋转实现有问题 | `BSP_LCD_ROT_CUSTOM` 改 0 做二分 |
 | 偏色 / 红蓝互换 | RGB565 字节序 | 翻 `BSP_LCD_RGB565_SWAP` |

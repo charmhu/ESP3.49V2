@@ -3,9 +3,9 @@
  * @brief   ESP32-S3-LCD-3.49 V2.0 —— 横屏 640x172 界面
  *
  * 上电顺序（按硬件风险排序，不要随意改）：
- *   1. I²C 初始化 + 扫描（先确认触摸 0x3B 在不在）
- *   2. 背光 PWM 初始化为 0（灭）—— 必须在屏初始化之前，否则上电白屏闪
- *   3. 屏复位 + QSPI 初始化
+ *   1. 关闭背光
+ *   2. 屏复位 + QSPI 初始化 + 清屏
+ *   3. I²C 初始化 + 扫描
  *   4. LVGL 起来（转 90° 横屏）
  *   5. 触摸输入
  *   6. 建界面
@@ -77,6 +77,8 @@ static void print_sysinfo(void)
 
 void app_main(void)
 {
+    bsp_lcd_backlight_init();
+    esp_err_t lcd_err = bsp_lcd_init();
     ESP_LOGI(TAG, "");
     ESP_LOGI(TAG, "==============================================================");
     ESP_LOGI(TAG, "  %s", BSP_BOARD_NAME);
@@ -89,18 +91,21 @@ void app_main(void)
     ESP_LOGI(TAG, "==============================================================");
     print_sysinfo();
 
-    /* ---------- 1. I²C ---------- */
+    if (lcd_err != ESP_OK) {
+        ESP_LOGE(TAG, "LCD 启动失败，背光保持关闭：%s", esp_err_to_name(lcd_err));
+        return;
+    }
+
+    /* ---------- 3. I²C ---------- */
     ESP_ERROR_CHECK(bsp_i2c_init());
     bsp_i2c_scan();
 
-    /* ---------- 2. 背光先灭 ---------- */
-    bsp_lcd_backlight_init();
-
-    /* ---------- 3. 屏复位 + QSPI ---------- */
-    ESP_ERROR_CHECK(bsp_lcd_init());
-
-    /* ---------- 4. LVGL（内部会先把 GRAM 刷成全黑） ---------- */
-    ESP_ERROR_CHECK(bsp_lcd_lvgl_init());
+    /* ---------- 4. LVGL ---------- */
+    lcd_err = bsp_lcd_lvgl_init();
+    if (lcd_err != ESP_OK) {
+        ESP_LOGE(TAG, "LVGL 初始化失败，背光保持关闭：%s", esp_err_to_name(lcd_err));
+        return;
+    }
 
     /* ---------- 5. 触摸 ---------- */
     if (bsp_touch_init(bsp_lcd_display()) != ESP_OK) {
@@ -108,20 +113,13 @@ void app_main(void)
     }
 
     /* ---------- 6. 界面 ---------- */
-    if (bsp_lcd_lvgl_lock(-1)) {
-        app_ui_init();
-        bsp_lcd_lvgl_unlock();
-    }
+    app_ui_init();
 
-    /* ---------- 7. 等第一帧真正画完再点背光 ----------
-     * 顺序反了就会「上电花屏」：背光一亮，GRAM 里还是随机内容。
-     * 这里等的是 lvgl_flush_cb 里的真实标志，不是固定延时，
-     * 所以哪怕渲染慢，也不会出现「灯亮了但画面没画」。 */
-    for (int i = 0; i < 100 && !bsp_lcd_first_frame_done(); i++) {
-        vTaskDelay(pdMS_TO_TICKS(10));      /* 最多等 1 秒 */
-    }
-    if (!bsp_lcd_first_frame_done()) {
-        ESP_LOGW(TAG, "等首帧超时（1 秒），仍然点亮背光");
+    /* ---------- 7. UI 首帧发送成功后才点背光 ---------- */
+    lcd_err = bsp_lcd_lvgl_start();
+    if (lcd_err != ESP_OK) {
+        ESP_LOGE(TAG, "UI 启动失败，背光保持关闭：%s", esp_err_to_name(lcd_err));
+        return;
     }
     bsp_lcd_backlight_ramp(BSP_BL_MAX_PERCENT, 300);
 

@@ -49,10 +49,10 @@ static uint8_t                  *s_dma_buf        = NULL;
 static uint8_t                   s_bl_percent     = 0;
 static uint32_t                  s_draw_fail_cnt  = 0;
 
-/** 第一帧是否已经完整推给面板。
- *  背光必须等它为 true 再点亮 —— 用真实状态代替「固定延时」，
- *  这样即使某次渲染慢，也不会出现「背光已经亮了、GRAM 还是空的/乱的」。 */
-static volatile bool             s_first_frame_done = false;
+static bool                      s_dma_pending    = false;
+static esp_err_t                 s_flush_result   = ESP_ERR_INVALID_STATE;
+static int                       s_start_attempt  = 0;
+#define LCD_START_ATTEMPTS 4   /* 首次 + 3 次重试 */
 
 #if BSP_LCD_TE_SYNC
 static bool                      s_te_enabled     = true;   /* 运行时看门狗，失败几次就关掉 */
@@ -138,8 +138,9 @@ void bsp_lcd_backlight_ramp(uint8_t target_percent, uint32_t duration_ms)
 /* =====================================================================
  * 复位 / 面板
  * ===================================================================== */
-static void lcd_gpio_reset(void)
+static void lcd_hold_reset(void)
 {
+    ESP_ERROR_CHECK(gpio_set_level(BSP_PIN_LCD_RST, 0));
     gpio_config_t io = {
         .pin_bit_mask = (1ULL << BSP_PIN_LCD_RST),
         /* 用 INPUT_OUTPUT：纯 OUTPUT 会让 IDF 关掉输入通路，之后读回恒 0 */
@@ -150,20 +151,15 @@ static void lcd_gpio_reset(void)
     };
     ESP_ERROR_CHECK(gpio_config(&io));
 
-    gpio_set_level(BSP_PIN_LCD_RST, 1);
-    vTaskDelay(pdMS_TO_TICKS(10));
-    gpio_set_level(BSP_PIN_LCD_RST, 0);        /* 低有效 */
-    vTaskDelay(pdMS_TO_TICKS(20));
-    gpio_set_level(BSP_PIN_LCD_RST, 1);
-    vTaskDelay(pdMS_TO_TICKS(120));            /* 等内部电源/振荡器稳定再发命令 */
+    ESP_ERROR_CHECK(gpio_set_level(BSP_PIN_LCD_RST, 0));
 }
 
-/* 只保留最必要的两条，与微雪例程完全一致。
+/* 保留微雪例程的两条命令，延长上电稳定时间。
  * 注意：一旦传了 init_cmds，esp_lcd_axs15231b 会**整表替换**内置默认表。 */
 #if BSP_LCD_USE_MIN_INIT
 static const axs15231b_lcd_init_cmd_t s_lcd_init_cmds[] = {
-    {0x11, (uint8_t []){0x00}, 0, 120},   /* Sleep Out */
-    {0x29, (uint8_t []){0x00}, 0, 20},    /* Display On */
+    {0x11, (uint8_t []){0x00}, 0, 200},   /* Sleep Out */
+    {0x29, (uint8_t []){0x00}, 0, 100},   /* Display On */
 };
 #endif
 
@@ -198,35 +194,35 @@ static esp_err_t lcd_bus_init_once(void)
 }
 
 /* 直接发一条 MIPI DCS 命令（QSPI 下命令通道是 32 位：首字节 0x02 + 命令字） */
-static void lcd_raw_cmd(uint8_t cmd, const uint8_t *data, size_t len)
+static esp_err_t lcd_raw_cmd(uint8_t cmd, const uint8_t *data, size_t len)
 {
-    if (!s_io) {
-        return;
-    }
     int lcd_cmd = (int)((0x02U << 24) | ((uint32_t)cmd << 8));
-    esp_err_t err = esp_lcd_panel_io_tx_param(s_io, lcd_cmd, data, len);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "发命令 0x%02X 失败：%s", cmd, esp_err_to_name(err));
-    }
+    return esp_lcd_panel_io_tx_param(s_io, lcd_cmd, data, len);
 }
 
-/* QSPI 下组件只发 CASET(列地址)，不发行地址；手动补一条 RASET(0x2B)。 */
-static void lcd_set_row(int y_start, int y_end)
+/* 超时不代表 DMA 已停止，必须等原回调后再复用缓冲。 */
+static esp_err_t lcd_wait_dma(void)
 {
-    if (y_start < 0) {
-        y_start = 0;
+    if (s_dma_pending) {
+        ESP_RETURN_ON_FALSE(xSemaphoreTake(s_flush_sem, pdMS_TO_TICKS(BSP_LCD_CHUNK_TIMEOUT_MS)) == pdTRUE,
+                            ESP_ERR_TIMEOUT, TAG, "LCD DMA 超时");
+        s_dma_pending = false;
     }
-    if (y_end > BSP_LCD_V_RES) {
-        y_end = BSP_LCD_V_RES;
-    }
-    if (y_end <= y_start) {
-        return;
-    }
+    return ESP_OK;
+}
+
+static esp_err_t lcd_send_chunk(int y_start)
+{
+    const int y_end = y_start + BSP_LCD_DMA_CHUNK_LINES;
     uint8_t p[4] = {
         (uint8_t)(y_start >> 8), (uint8_t)y_start,
         (uint8_t)((y_end - 1) >> 8), (uint8_t)(y_end - 1),
     };
-    lcd_raw_cmd(0x2B, p, 4);   /* RASET / set_page_address */
+    ESP_RETURN_ON_ERROR(lcd_raw_cmd(0x2B, p, sizeof(p)), TAG, "RASET y=%d", y_start);
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, 0, y_start, BSP_LCD_H_RES, y_end, s_dma_buf),
+                        TAG, "draw y=%d", y_start);
+    s_dma_pending = true;
+    return lcd_wait_dma();
 }
 
 /* =====================================================================
@@ -236,7 +232,7 @@ static void lcd_set_row(int y_start, int y_end)
  * 用轮询而不是中断：每帧最多等一帧时间，且不去碰全局 ISR service。
  * ===================================================================== */
 #if BSP_LCD_TE_SYNC
-static void lcd_te_init(void)
+static esp_err_t lcd_te_init(void)
 {
     gpio_config_t io = {
         .pin_bit_mask = (1ULL << BSP_PIN_LCD_TE),
@@ -245,10 +241,10 @@ static void lcd_te_init(void)
         .pull_down_en = GPIO_PULLDOWN_ENABLE,   /* R82 没贴时别让它浮空 */
         .intr_type    = GPIO_INTR_DISABLE,
     };
-    gpio_config(&io);
+    ESP_RETURN_ON_ERROR(gpio_config(&io), TAG, "TE GPIO");
 
     uint8_t p = 0x00;          /* 0x00 = V-blank only */
-    lcd_raw_cmd(0x35, &p, 1);
+    return lcd_raw_cmd(0x35, &p, 1);
 }
 
 /** 等到 TE 的一个上升沿（进入 V-blank）。超时返回 false，不影响正常刷屏。 */
@@ -279,13 +275,50 @@ uint32_t bsp_lcd_draw_fail_count(void)
     return s_draw_fail_cnt;
 }
 
-bool bsp_lcd_first_frame_done(void)
+static esp_err_t lcd_fill_black(void);
+
+static esp_err_t lcd_start_panel(void)
 {
-    return s_first_frame_done;
+    ESP_RETURN_ON_ERROR(lcd_wait_dma(), TAG, "上次 DMA 未完成");
+    ESP_RETURN_ON_ERROR(gpio_set_level(BSP_PIN_LCD_RST, 0), TAG, "RST low");
+    vTaskDelay(pdMS_TO_TICKS(100));
+    ESP_RETURN_ON_ERROR(gpio_set_level(BSP_PIN_LCD_RST, 1), TAG, "RST high");
+    vTaskDelay(pdMS_TO_TICKS(250));
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "panel init failed");
+#if BSP_LCD_TE_SYNC
+    ESP_RETURN_ON_ERROR(lcd_te_init(), TAG, "TE init failed");
+    s_te_enabled = lcd_te_wait() && lcd_te_wait();
+    s_te_fail = 0;
+    if (!s_te_enabled) {
+        ESP_LOGW(TAG, "未检测到连续 TE 边沿（IO%d），检查 R82 和面板初始化", BSP_PIN_LCD_TE);
+        if (s_start_attempt == 1) {
+            return ESP_ERR_TIMEOUT;
+        }
+        ESP_LOGW(TAG, "本次关闭 TE 同步，继续检查清屏和首帧传输");
+    } else {
+        ESP_LOGI(TAG, "检测到连续 TE 边沿（IO%d）", BSP_PIN_LCD_TE);
+    }
+#endif
+    return lcd_fill_black();
+}
+
+static esp_err_t lcd_start_with_retry(void)
+{
+    esp_err_t err = ESP_FAIL;
+    while (s_start_attempt < LCD_START_ATTEMPTS) {
+        ++s_start_attempt;
+        err = lcd_start_panel();
+        if (err == ESP_OK) {
+            break;
+        }
+        ESP_LOGW(TAG, "LCD 启动 %d/%d 失败：%s", s_start_attempt, LCD_START_ATTEMPTS, esp_err_to_name(err));
+    }
+    return err;
 }
 
 esp_err_t bsp_lcd_init(void)
 {
+    lcd_hold_reset();
     /* ⚠ 复位必须等 SPI 总线建好、CS 已被驱动为高之后再释放 RSTN，
      * 否则释放瞬间几根线全是高阻，浮空噪声会被当成命令打进去。 */
     ESP_RETURN_ON_ERROR(lcd_bus_init_once(), TAG, "spi bus init failed");
@@ -325,13 +358,10 @@ esp_err_t bsp_lcd_init(void)
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_axs15231b(s_io, &panel_cfg, &s_panel),
                         TAG, "new panel failed");
 
-    lcd_gpio_reset();
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "panel init failed");
-
-#if BSP_LCD_TE_SYNC
-    lcd_te_init();
-    ESP_LOGI(TAG, "TE 同步已开启（IO%d）", BSP_PIN_LCD_TE);
-#endif
+    s_dma_buf = heap_caps_malloc(BSP_LCD_CHUNK_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    ESP_RETURN_ON_FALSE(s_dma_buf, ESP_ERR_NO_MEM, TAG, "DMA 缓冲申请失败（需 %u B 内部 RAM）",
+                        (unsigned)BSP_LCD_CHUNK_BYTES);
+    ESP_RETURN_ON_ERROR(lcd_start_with_retry(), TAG, "LCD 启动失败");
 
     ESP_LOGI(TAG, "QSPI 屏就绪：原生 %dx%d  CS=IO%d SCLK=IO%d D0..D3=IO%d/%d/%d/%d  mode=%d  %u MHz",
              BSP_LCD_H_RES, BSP_LCD_V_RES,
@@ -383,8 +413,6 @@ static void rot90_swap_strip(const uint8_t *src, uint8_t *dst,
 
 static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    esp_lcd_panel_handle_t panel = (esp_lcd_panel_handle_t)lv_display_get_user_data(disp);
-
     /* ⚠ 关键：FULL 渲染模式下 draw_buf 里始终是整幅画面，
      * 而 area 只是本次的脏矩形（lv_refr.c:1402 传的是 refreshed_area），
      * 完全可能远小于整屏。所以几何一律按「显示器的逻辑分辨率」取，
@@ -404,8 +432,6 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 #endif
 #endif
 
-    xSemaphoreTake(s_flush_sem, 0);
-
 #if BSP_LCD_TE_SYNC
     /* 把写入起点对齐到面板消隐期。
      * 安全阀：连等 3 次都等不到说明 TE 实际没输出（R82 没通 / 面板不接受 0x35），
@@ -422,9 +448,9 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 #endif
 
     const int64_t t_start = esp_timer_get_time();
-    int timeouts = 0;
+    s_flush_result = lcd_wait_dma();
 
-    for (int i = 0; i < BSP_LCD_CHUNKS; i++) {
+    for (int i = 0; i < BSP_LCD_CHUNKS && s_flush_result == ESP_OK; i++) {
         const int y = i * BSP_LCD_DMA_CHUNK_LINES;
 
 #if BSP_LCD_ROTATE_90
@@ -445,22 +471,11 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
         memcpy(s_dma_buf, px_map + (uint32_t)y * src_stride, BSP_LCD_CHUNK_BYTES);
 #endif
 
-        lcd_set_row(y, y + BSP_LCD_DMA_CHUNK_LINES);
-
-        esp_err_t err = esp_lcd_panel_draw_bitmap(panel, 0, y, BSP_LCD_H_RES,
-                                                 y + BSP_LCD_DMA_CHUNK_LINES, s_dma_buf);
-        if (err != ESP_OK) {
-            /* ⚠ 这里不能 break：一旦跳出去，剩下的行永远是上一帧的内容，
-             * 看上去就是「某条横带串位」。继续把后面的段发完，下一帧开头
-             * 会用 0x2C 重新对齐行指针。 */
-            ESP_LOGE(TAG, "draw chunk %d 失败：%s（继续发后面的段）", i, esp_err_to_name(err));
-            s_draw_fail_cnt++;
-            continue;
-        }
-        if (xSemaphoreTake(s_flush_sem, pdMS_TO_TICKS(BSP_LCD_CHUNK_TIMEOUT_MS)) != pdTRUE) {
-            timeouts++;
-            s_draw_fail_cnt++;
-        }
+        s_flush_result = lcd_send_chunk(y);
+    }
+    if (s_flush_result != ESP_OK) {
+        s_draw_fail_cnt++;
+        ESP_LOGE(TAG, "整帧传输中断：%s", esp_err_to_name(s_flush_result));
     }
 
     /* 单帧耗时探针：正常应 < 40 ms（20MHz 下 SPI 本身约 22 ms）。
@@ -468,13 +483,11 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
      * 「卡 10 秒」到底是渲染、SPI 还是别的环节直接指出来。 */
     const int64_t cost_ms = (esp_timer_get_time() - t_start) / 1000;
     if (cost_ms > 120) {
-        ESP_LOGW(TAG, "刷帧异常耗时 %lld ms（段超时 %d 次）",
-                 (long long)cost_ms, timeouts);
+        ESP_LOGW(TAG, "刷帧异常耗时 %lld ms", (long long)cost_ms);
     }
 
     /* lv_display_flush_ready() 不是 ISR 安全的，且在任务上下文调用，
      * 必须等所有分段都发完才能通知 LVGL 复用缓冲。 */
-    s_first_frame_done = true;
     lv_display_flush_ready(disp);
 }
 
@@ -518,36 +531,22 @@ void bsp_lcd_lvgl_unlock(void)
     }
 }
 
-/** 把面板 GRAM 全部写成黑色。
- *  必须在点亮背光之前做：面板复位后 GRAM 是随机内容，
- *  一旦背光先亮，看到的就全是花屏（这也是"上电花屏"的真正原因）。 */
-static void lcd_fill_black(void)
+static esp_err_t lcd_fill_black(void)
 {
     memset(s_dma_buf, 0x00, BSP_LCD_CHUNK_BYTES);
 
     for (int i = 0; i < BSP_LCD_CHUNKS; i++) {
         const int y = i * BSP_LCD_DMA_CHUNK_LINES;
 
-        xSemaphoreTake(s_flush_sem, 0);
-        lcd_set_row(y, y + BSP_LCD_DMA_CHUNK_LINES);
-        esp_lcd_panel_draw_bitmap(s_panel, 0, y, BSP_LCD_H_RES,
-                                  y + BSP_LCD_DMA_CHUNK_LINES, s_dma_buf);
-        xSemaphoreTake(s_flush_sem, pdMS_TO_TICKS(BSP_LCD_CHUNK_TIMEOUT_MS));
+        ESP_RETURN_ON_ERROR(lcd_send_chunk(y), TAG, "清屏失败 y=%d", y);
     }
-    ESP_LOGI(TAG, "GRAM 已清黑（%dx%d 写死，无任何自动检测）", BSP_LCD_H_RES, BSP_LCD_V_RES);
+    ESP_LOGI(TAG, "清屏数据发送完成（%dx%d）", BSP_LCD_H_RES, BSP_LCD_V_RES);
+    return ESP_OK;
 }
 
 esp_err_t bsp_lcd_lvgl_init(void)
 {
     ESP_RETURN_ON_FALSE(s_panel && s_flush_sem, ESP_ERR_INVALID_STATE, TAG, "call bsp_lcd_init() first");
-
-    /* 分段搬运用的内部 DMA RAM：172 x 64 x 2 = 22016 B（旋转结果也落在这里） */
-    s_dma_buf = heap_caps_malloc(BSP_LCD_CHUNK_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    ESP_RETURN_ON_FALSE(s_dma_buf, ESP_ERR_NO_MEM, TAG,
-                        "DMA 缓冲申请失败（需 %u B 内部 RAM）", (unsigned)BSP_LCD_CHUNK_BYTES);
-
-    /* 先清屏，保证背景是黑的而不是上电随机内容 */
-    lcd_fill_black();
 
     lv_init();
 
@@ -584,15 +583,34 @@ esp_err_t bsp_lcd_lvgl_init(void)
     s_lvgl_mux = xSemaphoreCreateMutex();
     ESP_RETURN_ON_FALSE(s_lvgl_mux, ESP_ERR_NO_MEM, TAG, "lvgl mutex create failed");
 
-    BaseType_t ok = xTaskCreatePinnedToCore(lvgl_task, "lvgl", 16 * 1024, NULL, 2, NULL, 0);
-    ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, TAG, "lvgl task create failed");
-
     ESP_LOGI(TAG, "LVGL v9 端口就绪：逻辑 %dx%d（%s），整帧 %u B x%d 缓冲，DMA 分段 %d 行 x%d",
              (int)lv_display_get_horizontal_resolution(s_disp),
              (int)lv_display_get_vertical_resolution(s_disp),
              BSP_LCD_ROTATE_90 ? "横屏 90°" : "原生",
              (unsigned)BSP_LCD_FRAME_BYTES, buf2 ? 2 : 1,
              BSP_LCD_DMA_CHUNK_LINES, BSP_LCD_CHUNKS);
+    return ESP_OK;
+}
+
+esp_err_t bsp_lcd_lvgl_start(void)
+{
+    /* UI 建好后才同步刷新，避免把 LVGL 默认空白页当作首帧。 */
+    for (;;) {
+        s_flush_result = ESP_ERR_INVALID_STATE;
+        lv_obj_invalidate(lv_display_get_screen_active(s_disp));
+        lv_refr_now(s_disp);
+        if (s_flush_result == ESP_OK) {
+            break;
+        }
+        ESP_LOGW(TAG, "UI 首帧 %d/%d 失败：%s", s_start_attempt, LCD_START_ATTEMPTS, esp_err_to_name(s_flush_result));
+        if (s_start_attempt >= LCD_START_ATTEMPTS) {
+            return s_flush_result;
+        }
+        ESP_RETURN_ON_ERROR(lcd_start_with_retry(), TAG, "首帧前重新初始化失败");
+    }
+    ESP_LOGI(TAG, "UI 首帧发送完成");
+    BaseType_t ok = xTaskCreatePinnedToCore(lvgl_task, "lvgl", 16 * 1024, NULL, 2, NULL, 0);
+    ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, TAG, "lvgl task create failed");
     return ESP_OK;
 }
 

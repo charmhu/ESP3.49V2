@@ -31,11 +31,11 @@ esp_lcd_panel_handle_t bsp_lcd_panel(void);
 /** 累计刷屏失败/超时次数 */
 uint32_t bsp_lcd_draw_fail_count(void);
 
-/** 第一帧是否已经完整推给面板（背光要等它变 true 再点亮） */
-bool bsp_lcd_first_frame_done(void);
-
-/** 建 LVGL display（整帧双缓冲，放 PSRAM，转 90°）与刷新任务 */
+/** 建 LVGL display（整帧双缓冲，放 PSRAM，转 90°），暂不启动刷新任务 */
 esp_err_t bsp_lcd_lvgl_init(void);
+
+/** 建好 UI 后发送首帧并启动刷新任务，成功后才可开背光。 */
+esp_err_t bsp_lcd_lvgl_start(void);
 
 lv_display_t *bsp_lcd_display(void);
 

@@ -1,0 +1,49 @@
+/* =====================================================================
+ * bsp_rs485.h  —  RS485 半双工 + Modbus RTU 从站
+ * ===================================================================== */
+
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** 保持寄存器数量，主站可用 03/06/16 访问 0 ~ BSP_RS485_REG_COUNT-1 */
+#define BSP_RS485_REG_COUNT     16
+
+/* ---------------------------------------------------------------------
+ * 寄存器约定（应用层）
+ *   0   前值        有符号 16 位，按 int16 解释
+ *   1   后值        同上
+ *   2   左四
+ *   3   右三
+ *   4   控制字      bit0=启动  bit1=同步  bit2=停止（写 1 触发，UI 侧清零）
+ *   5   运行状态    0=停止  1=运行
+ *   6   固件主版本
+ *   7   固件次版本
+ *   8~15 预留
+ * --------------------------------------------------------------------- */
+
+/** 初始化 UART + DE 引脚并启动从站任务。失败不影响显示，仅 485 不可用。 */
+esp_err_t bsp_rs485_init(void);
+
+/** 从站地址 1~247，运行时可改（掉电不保存） */
+void      bsp_rs485_set_slave_addr(uint8_t addr);
+uint8_t   bsp_rs485_get_slave_addr(void);
+
+/** 应用层读写寄存器：主站写入后由 UI 读取，UI 也可写入供主站读 */
+void      bsp_rs485_reg_set(uint16_t idx, uint16_t val);
+uint16_t  bsp_rs485_reg_get(uint16_t idx);
+
+/** 统计量，供串口心跳观察 */
+uint32_t  bsp_rs485_rx_frames(void);
+uint32_t  bsp_rs485_tx_frames(void);
+uint32_t  bsp_rs485_exc_count(void);
+
+#ifdef __cplusplus
+}
+#endif

@@ -25,6 +25,7 @@
 #include "app_ui.h"
 #include "bsp_i2c.h"
 #include "bsp_lcd.h"
+#include "bsp_rs485.h"
 #include "bsp_touch.h"
 #include "user_config.h"
 
@@ -124,6 +125,12 @@ void app_main(void)
     ESP_ERROR_CHECK(bsp_i2c_init());
     bsp_i2c_scan();
 
+    /* ---------- 3.5 RS485（Modbus RTU 从站） ----------
+     * 与显示、触摸完全独立：失败只影响通信，不影响界面。 */
+    if (bsp_rs485_init() != ESP_OK) {
+        ESP_LOGW(TAG, "RS485 初始化失败（显示与触摸不受影响）");
+    }
+
 #if BSP_LCD_DIAGNOSTICS
     ESP_LOGI(TAG, "[DIAG] Direct DMA: RED GREEN BLUE WHITE BLACK, no LVGL");
     if (bsp_lcd_test_colors() != ESP_OK) {
@@ -154,6 +161,7 @@ void app_main(void)
     }
     bsp_lcd_backlight_ramp(BSP_BL_MAX_PERCENT, 300);
 
+
 #if BSP_LCD_DIAGNOSTICS
     ESP_LOGI(TAG, "[DIAG] UI BEFORE RESET: N=normal S=snow B=black; LCD reset once in 15s");
     const TickType_t ui_start = xTaskGetTickCount();
@@ -177,10 +185,12 @@ void app_main(void)
 #endif
         vTaskDelay(wait);
 #if APP_HEARTBEAT_MS > 0
-        ESP_LOGI(TAG, "[心跳] 背光=%u%%  QSPI失败=%u  触摸失败=%u  内部RAM=%uKB",
+        ESP_LOGI(TAG, "[心跳] 背光=%u%%  QSPI失败=%u  触摸失败=%u  485收=%u 485发=%u  内部RAM=%uKB",
                  (unsigned)bsp_lcd_backlight_get(),
                  (unsigned)bsp_lcd_draw_fail_count(),
                  (unsigned)bsp_touch_fail_count(),
+                 (unsigned)bsp_rs485_rx_frames(),
+                 (unsigned)bsp_rs485_tx_frames(),
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
 #endif
     }

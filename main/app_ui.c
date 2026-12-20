@@ -13,7 +13,12 @@
 #include "esp_log.h"
 #include "lvgl.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
 #include "app_ui.h"
+#include "bsp_lcd.h"
+#include "bsp_rs485.h"
 #include "user_config.h"
 
 LV_FONT_DECLARE(lv_font_zh16);
@@ -46,6 +51,7 @@ static const char *TAG = "app_ui";
 static lv_obj_t *s_scr_main;
 static lv_obj_t *s_scr_set;
 static lv_obj_t *s_main_btn[3];      /* 启动 / 同步 / 停止 */
+static uint16_t  s_last_ctrl = 0x0001;   /* 最近一次已知的控制字，用于检测 Modbus 写 */
 
 static lv_obj_t *s_overlay;          /* 密码弹窗 */
 static lv_obj_t *s_dlg_title;
@@ -53,13 +59,12 @@ static lv_obj_t *s_ta;
 
 static uint32_t s_press_tick;
 static bool     s_pressing;
+static uint32_t s_report_tick;      /* 长按进度日志用 */
 
 /* 设置页里需要动态改写的状态文字 */
 static lv_obj_t *s_ver_status;
 static lv_obj_t *s_addr_value;
 static lv_obj_t *s_addr_status;
-static lv_obj_t *s_wifi_state;
-static lv_obj_t *s_scan_hint;
 static uint8_t   s_pending_addr = 1;
 static lv_obj_t *s_digit_btn[10];
 
@@ -125,10 +130,18 @@ static void press_timer_cb(lv_timer_t *t)
     if (!s_pressing) {
         return;
     }
-    if (lv_tick_elaps(s_press_tick) >= APP_LONGPRESS_MS) {
+    uint32_t held = lv_tick_elaps(s_press_tick);
+    if (held >= APP_LONGPRESS_MS) {
         s_pressing = false;
+        ESP_LOGI(TAG, "长按触发（%u ms），打开密码框", (unsigned)held);
         if (lv_screen_active() == s_scr_main) {
             dialog_open();
+        }
+    } else {
+        /* 每秒报一次进度，用于确认事件确实到了定时器 */
+        if (held - s_report_tick >= 1000) {
+            s_report_tick = held;
+            ESP_LOGI(TAG, "长按中 %u ms", (unsigned)held);
         }
     }
 }
@@ -139,22 +152,55 @@ static void press_zone_event_cb(lv_event_t *e)
     if (code == LV_EVENT_PRESSED) {
         s_press_tick = lv_tick_get();
         s_pressing   = true;
+        s_report_tick = 0;
+        ESP_LOGI(TAG, "热区按下，开始长按计时");
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        if (s_pressing) {
+            ESP_LOGI(TAG, "热区松开，持续 %u ms", (unsigned)lv_tick_elaps(s_press_tick));
+        }
         s_pressing = false;
     }
 }
 
-/* 启动/同步/停止：只做高亮反馈，功能未接 */
-static void main_btn_event_cb(lv_event_t *e)
+/* 把索引（0 启动 / 1 同步 / 2 停止）映射成按钮高亮 */
+static void main_btn_highlight(int idx)
 {
-    int idx = (int)(intptr_t)lv_event_get_user_data(e);
-    ESP_LOGI(TAG, "主界面按钮点击 idx=%d", idx);
     for (int i = 0; i < 3; i++) {
         lv_obj_set_style_bg_color(s_main_btn[i], lv_color_hex(i == idx ? C_BLUE : C_BTN_GRAY), 0);
         lv_obj_t *lbl = lv_obj_get_child(s_main_btn[i], 0);
         if (lbl) {
             lv_obj_set_style_text_color(lbl, lv_color_hex(i == idx ? C_WHITE : C_GRAY_TXT), 0);
         }
+    }
+}
+
+/* 点击按钮：切高亮 + 把控制字写给 Modbus 主站读 */
+static void main_btn_event_cb(lv_event_t *e)
+{
+    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    ESP_LOGI(TAG, "主界面按钮点击 idx=%d", idx);
+    main_btn_highlight(idx);
+
+    uint16_t bits = (uint16_t)(1u << idx);      /* bit0 启动 / bit1 同步 / bit2 停止 */
+    bsp_rs485_reg_set(4, bits);
+    bsp_rs485_reg_set(5, (idx == 0) ? 1 : 0);   /* 状态位：只有「启动」算运行 */
+    s_last_ctrl = bits;
+}
+
+/* 主站写寄存器 4 之后，200 ms 内反映到界面 */
+static void rs485_poll_cb(lv_timer_t *t)
+{
+    (void)t;
+    uint16_t bits = (uint16_t)(bsp_rs485_reg_get(4) & 0x0007);
+    if (bits == s_last_ctrl) {
+        return;
+    }
+    s_last_ctrl = bits;
+
+    int idx = (bits & 0x0001) ? 0 : (bits & 0x0002) ? 1 : (bits & 0x0004) ? 2 : -1;
+    if (idx >= 0) {
+        main_btn_highlight(idx);
+        ESP_LOGI(TAG, "Modbus 写控制字 0x%04X -> 按钮 %d", (unsigned)bits, idx);
     }
 }
 
@@ -215,6 +261,9 @@ static void create_main_screen(void)
         s_main_btn[i] = b;
     }
 
+    /* 轮询 Modbus 控制字，实现主站 → 界面的反向同步 */
+    lv_timer_create(rs485_poll_cb, 200, NULL);
+
     lv_screen_load(s_scr_main);
 }
 
@@ -231,22 +280,15 @@ static void dialog_close(void)
     s_dlg_title = NULL;
 }
 
-static void dialog_keyboard_cb(lv_event_t *e)
+/* 密码校验：键盘 OK 键与左侧「确定」按钮共用同一段逻辑。
+ * 单独做按钮的原因：密码 hjh123 含数字，切到数字键盘后 LVGL 没有 OK 键，
+ * 只能用固定按钮确认。 */
+static void dialog_confirm(void)
 {
-    if (!s_overlay) {
+    if (!s_overlay || !s_ta) {
         return;
     }
-    lv_event_code_t code = lv_event_get_code(e);
-
-    if (code == LV_EVENT_CANCEL) {
-        dialog_close();
-        return;
-    }
-    if (code != LV_EVENT_READY) {
-        return;
-    }
-
-    const char *txt = s_ta ? lv_textarea_get_text(s_ta) : "";
+    const char *txt = lv_textarea_get_text(s_ta);
     if (strcmp(txt, APP_SETTINGS_PASSWORD) == 0) {
         dialog_close();
         lv_screen_load(s_scr_set);
@@ -257,10 +299,50 @@ static void dialog_keyboard_cb(lv_event_t *e)
     }
 }
 
+static void dialog_confirm_cb(lv_event_t *e)
+{
+    (void)e;
+    dialog_confirm();
+}
+
 static void dialog_back_cb(lv_event_t *e)
 {
     (void)e;
     dialog_close();
+}
+
+/* ---------------------------------------------------------------------
+ * 自定义键盘：10 列 x 4 行，共 40 个真实按钮
+ *
+ * 为什么不用 lv_keyboard：
+ *   它的按钮矩阵在本工程上没能按 10 列均分 —— 宽度设 336 和 400 时都只排
+ *   出 7 列，数字 8/9/0 被挤到屏幕外。改用固定格子后，位置和大小全部由
+ *   算式决定，做出来和预览图完全一致。
+ *
+ * 密码 hjh123 同时含字母和数字，所以把 a~z、0~9 排进一屏。
+ * 占位符 "<" 表示退格。
+ * ------------------------------------------------------------------- */
+static const char *s_kb_rows[4][10] = {
+    { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p" },
+    { "a", "s", "d", "f", "g", "h", "j", "k", "l", "←" },
+    { "z", "x", "c", "v", "b", "n", "m", ".", "-", "_" },
+    { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" },
+};
+
+static void kb_key_cb(lv_event_t *e)
+{
+    if (!s_ta) {
+        return;
+    }
+    const char *txt = (const char *)lv_event_get_user_data(e);
+    if (txt == NULL) {
+        return;
+    }
+    if (strcmp(txt, "←") == 0) {
+        lv_textarea_delete_char(s_ta);          /* 退格 */
+    } else {
+        lv_textarea_add_text(s_ta, txt);
+    }
 }
 
 static void dialog_open(void)
@@ -278,30 +360,60 @@ static void dialog_open(void)
     lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_CLICKABLE);   /* 挡住下面的点击 */
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
 
+    /* 左半屏（0~240）：标题 + 输入框 + 返回 */
     s_dlg_title = label_new(s_overlay, "输入密码", &lv_font_zh20, C_WHITE);
-    lv_obj_set_pos(s_dlg_title, 14, 10);
+    lv_obj_set_pos(s_dlg_title, 12, 8);
 
     s_ta = lv_textarea_create(s_overlay);
-    lv_obj_set_size(s_ta, 200, 38);
-    lv_obj_set_pos(s_ta, 112, 4);
+    lv_obj_set_size(s_ta, 216, 40);
+    lv_obj_set_pos(s_ta, 12, 42);
     lv_textarea_set_one_line(s_ta, true);
-    lv_textarea_set_password_mode(s_ta, true);
+    lv_textarea_set_password_mode(s_ta, false);   /* 明文显示，方便核对 */
     lv_textarea_set_password_bullet(s_ta, "*");
     lv_obj_set_style_text_font(s_ta, &lv_font_zh20, 0);
     lv_obj_set_style_text_color(s_ta, lv_color_hex(C_WHITE), 0);
     lv_obj_set_style_border_color(s_ta, lv_color_hex(C_CARD_BRD), 0);
     lv_obj_set_style_radius(s_ta, 8, 0);
 
-    lv_obj_t *back = btn_new(s_overlay, 560, 4, 64, 30, "返回", &lv_font_zh16, C_BTN_GRAY, C_GRAY_TXT);
+    lv_obj_t *back = btn_new(s_overlay, 12, 100, 88, 36, "返回", &lv_font_zh16, C_BTN_GRAY, C_GRAY_TXT);
     lv_obj_add_event_cb(back, dialog_back_cb, LV_EVENT_CLICKED, NULL);
 
-    /* 640x172 屏放不下标准 470x190 键盘，压缩到 624x118（4 行 x ~29px） */
-    lv_obj_t *kb = lv_keyboard_create(s_overlay);
-    lv_obj_set_size(kb, 624, 118);
-    lv_obj_set_pos(kb, 8, 48);
-    lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_LOWER);
-    lv_keyboard_set_textarea(kb, s_ta);
-    lv_obj_add_event_cb(kb, dialog_keyboard_cb, LV_EVENT_ALL, NULL);
+    lv_obj_t *ok = btn_new(s_overlay, 108, 100, 88, 36, "确定", &lv_font_zh16, C_BLUE, C_WHITE);
+    lv_obj_add_event_cb(ok, dialog_confirm_cb, LV_EVENT_CLICKED, NULL);
+
+    /* 右侧（240~640）：10 列 x 4 行固定格子
+     * cell_w = (400 - 2*2 - 2*9) / 10 = 37
+     * cell_h = (172 - 2*2 - 2*3) / 4  = 40
+     * 共占 392 x 170，完整落在屏幕内。 */
+    const int kb_x   = 240;
+    const int kb_w   = 400;
+    const int kb_pad = 2;
+    const int kb_gap = 2;
+    const int cell_w = (kb_w - kb_pad * 2 - kb_gap * 9) / 10;
+    const int cell_h = (APP_UI_V_RES - kb_pad * 2 - kb_gap * 3) / 4;
+
+    for (int r = 0; r < 4; r++) {
+        for (int c = 0; c < 10; c++) {
+            lv_obj_t *key = lv_button_create(s_overlay);
+            lv_obj_set_size(key, cell_w, cell_h);
+            lv_obj_set_pos(key, kb_x + kb_pad + c * (cell_w + kb_gap),
+                           kb_pad + r * (cell_h + kb_gap));
+            lv_obj_set_style_radius(key, 3, 0);
+            lv_obj_set_style_bg_color(key, lv_color_hex(0x2A3139), 0);
+            lv_obj_set_style_bg_opa(key, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(key, 0, 0);
+            lv_obj_set_style_shadow_width(key, 0, 0);
+            lv_obj_set_style_pad_all(key, 0, 0);
+            lv_obj_remove_flag(key, LV_OBJ_FLAG_SCROLLABLE);
+
+            lv_obj_t *lbl = label_new(key, s_kb_rows[r][c], &lv_font_zh20, C_WHITE);
+            lv_obj_center(lbl);
+            lv_obj_remove_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
+
+            lv_obj_add_event_cb(key, kb_key_cb, LV_EVENT_CLICKED,
+                                (void *)s_kb_rows[r][c]);
+        }
+    }
 }
 
 /* =====================================================================
@@ -342,19 +454,6 @@ static void addr_save_cb(lv_event_t *e)
     lv_obj_set_style_text_color(s_addr_status, lv_color_hex(C_GREEN), 0);
 }
 
-static void scan_cb(lv_event_t *e)
-{
-    (void)e;
-    lv_label_set_text(s_scan_hint, "未发现网络");
-}
-
-static void wifi_disc_cb(lv_event_t *e)
-{
-    (void)e;
-    lv_label_set_text(s_wifi_state, "未连接");
-    lv_obj_set_style_text_color(s_wifi_state, lv_color_hex(C_DIM), 0);
-}
-
 static void create_settings_screen(void)
 {
     s_scr_set = lv_obj_create(NULL);
@@ -370,30 +469,30 @@ static void create_settings_screen(void)
     lv_obj_t *title = label_new(s_scr_set, "设置", &lv_font_zh20, C_WHITE);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
 
-    /* ---------- 卡片 1：固件版本 ---------- */
-    lv_obj_t *c1 = card_new(s_scr_set, 8, 42, 200, 122);
+    /* ---------- 卡片 1：固件版本（300x122） ---------- */
+    lv_obj_t *c1 = card_new(s_scr_set, 16, 42, 300, 122);
 
-    lv_obj_t *t1 = label_new(c1, "固件版本", &lv_font_zh16, C_DIM);
-    lv_obj_set_pos(t1, 10, 8);
+    lv_obj_t *t1 = label_new(c1, "固件版本", &lv_font_zh24, C_WHITE);
+    lv_obj_set_pos(t1, 12, 8);
 
-    lv_obj_t *ver = label_new(c1, APP_FW_VERSION, &lv_font_zh20, C_WHITE);
-    lv_obj_set_pos(ver, 10, 28);
+    lv_obj_t *ver = label_new(c1, APP_FW_VERSION, &lv_font_zh20, C_DIM2);
+    lv_obj_set_pos(ver, 12, 42);
 
-    lv_obj_t *chk = btn_new(c1, 10, 56, 88, 26, "检查更新", &lv_font_zh16, C_BTN_GRAY, C_GRAY_TXT);
+    lv_obj_t *chk = btn_new(c1, 12, 72, 120, 32, "检查更新", &lv_font_zh20, C_BTN_GRAY, C_WHITE);
     lv_obj_add_event_cb(chk, version_check_cb, LV_EVENT_CLICKED, NULL);
 
-    s_ver_status = label_new(c1, "未检查", &lv_font_zh16, C_DIM);
-    lv_obj_set_pos(s_ver_status, 10, 90);
+    s_ver_status = label_new(c1, "未检查", &lv_font_zh20, C_DIM2);
+    lv_obj_set_pos(s_ver_status, 144, 78);
 
-    /* ---------- 卡片 2：485 从站地址 ---------- */
-    lv_obj_t *c2 = card_new(s_scr_set, 220, 42, 200, 122);
+    /* ---------- 卡片 2：485 从站地址（300x122） ---------- */
+    lv_obj_t *c2 = card_new(s_scr_set, 324, 42, 300, 122);
 
-    lv_obj_t *t2 = label_new(c2, "485 从站地址", &lv_font_zh16, C_DIM);
-    lv_obj_set_pos(t2, 10, 6);
+    lv_obj_t *t2 = label_new(c2, "485 从站地址", &lv_font_zh24, C_WHITE);
+    lv_obj_set_pos(t2, 12, 8);
 
     for (int d = 1; d <= 9; d++) {
-        lv_obj_t *b = btn_new(c2, 10 + (d - 1) * 18, 24, 16, 22, "",
-                              &lv_font_zh16,
+        lv_obj_t *b = btn_new(c2, 12 + (d - 1) * 30, 44, 28, 30, "",
+                              &lv_font_zh20,
                               d == s_pending_addr ? C_BLUE : C_BTN_GRAY,
                               C_WHITE);
         lv_obj_set_style_radius(b, 5, 0);
@@ -405,32 +504,14 @@ static void create_settings_screen(void)
         s_digit_btn[d] = b;
     }
 
-    s_addr_value = label_new(c2, "1", &lv_font_zh20, C_BLUE);
-    lv_obj_align(s_addr_value, LV_ALIGN_TOP_RIGHT, -10, 24);
+    s_addr_value = label_new(c2, "1", &lv_font_zh24, C_BLUE);
+    lv_obj_align(s_addr_value, LV_ALIGN_TOP_RIGHT, -12, 8);
 
-    lv_obj_t *save = btn_new(c2, 10, 54, 58, 24, "保存", &lv_font_zh16, C_BTN_GRAY, C_GRAY_TXT);
+    lv_obj_t *save = btn_new(c2, 12, 80, 90, 30, "保存", &lv_font_zh20, C_BTN_GRAY, C_WHITE);
     lv_obj_add_event_cb(save, addr_save_cb, LV_EVENT_CLICKED, NULL);
 
-    s_addr_status = label_new(c2, "", &lv_font_zh16, C_GREEN);
-    lv_obj_set_pos(s_addr_status, 76, 58);
-
-    /* ---------- 卡片 3：WiFi ---------- */
-    lv_obj_t *c3 = card_new(s_scr_set, 432, 42, 200, 122);
-
-    lv_obj_t *t3 = label_new(c3, "WiFi", &lv_font_zh20, C_WHITE);
-    lv_obj_set_pos(t3, 10, 6);
-
-    s_wifi_state = label_new(c3, "未连接", &lv_font_zh16, C_DIM);
-    lv_obj_set_pos(s_wifi_state, 10, 32);
-
-    lv_obj_t *scan = btn_new(c3, 10, 56, 88, 26, "扫描网络", &lv_font_zh16, C_BTN_GRAY, C_GRAY_TXT);
-    lv_obj_add_event_cb(scan, scan_cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *disc = btn_new(c3, 106, 56, 54, 26, "断开", &lv_font_zh16, C_BTN_GRAY, C_GRAY_TXT);
-    lv_obj_add_event_cb(disc, wifi_disc_cb, LV_EVENT_CLICKED, NULL);
-
-    s_scan_hint = label_new(c3, "", &lv_font_zh16, C_DIM);
-    lv_obj_set_pos(s_scan_hint, 10, 90);
+    s_addr_status = label_new(c2, "", &lv_font_zh20, C_GREEN);
+    lv_obj_set_pos(s_addr_status, 112, 86);
 }
 
 /* =====================================================================

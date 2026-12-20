@@ -159,7 +159,25 @@ bool bsp_touch_read_raw(uint16_t *raw_x, uint16_t *raw_y, bool *pressed)
 
     uint16_t x = (((uint16_t)buf[2] & 0x0F) << 8) | (uint16_t)buf[3];
     uint16_t y = (((uint16_t)buf[4] & 0x0F) << 8) | (uint16_t)buf[5];
-    bool down  = (buf[1] > 0 && buf[1] < 5);
+    /* buf[1] 是触点数。必须精确等于 1：
+     * 实测空闲包为 03 03 03 03 03 03（buf[1]=0x03），
+     * 用 ">0 && <5" 会把它误判成按下，导致没有抬起事件、
+     * 短按不出 CLICKED、长按计时被打断。 */
+    bool down  = (buf[1] == 0x01);
+
+#if BSP_TP_DEBUG_LOG
+    /* 打印原始字节：用于确认 buf[1] 是否真的是「手指数」，
+     * 以及 X/Y 的量程是 0~639 还是 0~4095。
+     * 按下时 200 ms 打一次，静止时 500 ms 打一次（不刷爆串口）。 */
+    static int64_t s_last_dump_us = 0;
+    int64_t dump_now = esp_timer_get_time();
+    int64_t dump_gap = down ? 200000 : 500000;
+    if ((dump_now - s_last_dump_us) > dump_gap) {
+        s_last_dump_us = dump_now;
+        ESP_LOGI(TAG, "raw: %02X %02X %02X %02X %02X %02X  down=%d",
+                 buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], (int)down);
+    }
+#endif
 
     if (raw_x) *raw_x = x;
     if (raw_y) *raw_y = y;
@@ -217,6 +235,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         }
     }
 
+    static uint8_t s_up_streak = 0;      /* 「无手指」连续计数，用于抬起去抖 */
     uint16_t rx = 0, ry = 0;
     bool pressed = false;
     if (!bsp_touch_read_raw(&rx, &ry, &pressed)) {
@@ -227,7 +246,15 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         return;
     }
 
+    /* AXS15231B 在「无有效触点」时会返回 (0x0303,0x0303)，按 172x640 量程换算
+     * 就是 (771,771)。这类包必须当成「无手指」，否则坐标会被钳位到屏幕角落，
+     * 触点就在真实位置和左上角之间来回跳，长按计时永远归零、点击也命中不了。 */
+    if (rx > BSP_LCD_V_RES - 1 || ry > BSP_LCD_H_RES - 1) {
+        pressed = false;
+    }
+
     if (pressed) {
+        s_up_streak = 0;
         int32_t sx = 0, sy = 0;
         tp_map(rx, ry, &sx, &sy);
 
@@ -246,8 +273,22 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         }
 #endif
     } else {
-        data->state = LV_INDEV_STATE_RELEASED;
-        s_last_pressed = false;
+        /* ---- 抬起去抖 ----
+         * AXS15231B 在手指按住不动时会偶发一两帧误报「无手指」(buf[1]=0)。
+         * 若立刻上报抬起，LVGL 会收到 RELEASED→PRESSED 的高频抖动，
+         * 长按计时被反复清零（实测每 20~50 ms 抖一次，5 秒永远到不了）。
+         * 这里连续 BSP_TP_RELEASE_DEBOUNCE 次读到「无手指」才判定真正抬起，
+         * 中间沿用上一次的坐标与按下状态。 */
+        if (s_up_streak < BSP_TP_RELEASE_DEBOUNCE) {
+            s_up_streak++;
+        }
+        if (s_up_streak >= BSP_TP_RELEASE_DEBOUNCE) {
+            data->state    = LV_INDEV_STATE_RELEASED;
+            s_last_pressed = false;
+        } else {
+            data->state = LV_INDEV_STATE_PRESSED;
+            data->point = s_last_point;
+        }
     }
 }
 

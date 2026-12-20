@@ -27,8 +27,14 @@
 #define BSP_LCD_V_RES       640
 #define BSP_LCD_BPP         16
 
-/* 诊断版：上电五色测试，UI 显示 15 秒后仅复位 LCD 一次。正常使用改为 0。 */
-#define BSP_LCD_DIAGNOSTICS 1
+/* 诊断版：上电五色测试，UI 显示 15 秒后仅复位 LCD 一次。正常使用改为 0。
+ *
+ * ⚠ 必须为 0：
+ *   1 = 上电先直接 DMA 刷 红/绿/蓝/白/黑 五个整屏画面（不经 LVGL），
+ *       这就是「上电花屏」的真实来源；
+ *   且 UI 起来 15 秒后会关背光、复位 LCD 并重新初始化，屏幕会再黑一下。
+ *   排线接触已修好，诊断用途结束，恢复为正常显示。 */
+#define BSP_LCD_DIAGNOSTICS 0
 
 /* 1 = 横屏（逻辑 640x172）；0 = 竖屏（逻辑 172x640） */
 #define BSP_LCD_ROTATE_90   1
@@ -60,11 +66,9 @@
 
 /* QSPI 时钟。微雪板 40MHz；本板 0.3mm 节距 FPC + 手焊 ZIF 座，取 20MHz 稳。
  *
- * ⚠ 临时降到 10 MHz 做信号完整性判别：
- *   - 10 MHz 下花屏消失 / 明显减少 → 是排线接触或信号完整性问题（不是软件）
- *   - 10 MHz 下依旧花屏           → 与速率无关，查 data0~data3 是否接错/虚焊
- * 确认后记得改回 20 MHz。 */
-#define BSP_LCD_PCLK_HZ     (10 * 1000 * 1000)
+ * 曾临时降到 10MHz 排查花屏，结论是 FPC 排线座接触不良（触摸 0x3B 与显示数据
+ * 同时随机失效即为此证据），接触修好后 20MHz 正常，故恢复。 */
+#define BSP_LCD_PCLK_HZ     (20 * 1000 * 1000)
 
 /* SPI 模式（CPOL/CPHA），组件与微雪例程都用 3 */
 #define BSP_LCD_SPI_MODE    3
@@ -175,19 +179,23 @@
  * 1 = 正常初始化触摸
  * 0 = 完全不初始化触摸：不建 I²C 设备、不做读法探测、不注册 LVGL 输入设备。
  *
- * 为什么需要这个开关：实测本板触摸 0x3B 地址能 ACK，但 4 种读法（400k/100k
- * × 重复起始/分开发）全部在 5~13 ms 内被 NACK，属于 IC 不接受命令，
- * 不是时序问题。在硬件（WORK_MODE 电平、触摸固件）确认之前，
- * 保持 0 可以让串口彻底干净、也不再有每 10 ms 一次的 I²C 失败开销。
+ * 曾因花屏把这里设为 0：当时 0x3B 能 ACK 但 4 种读法全被 NACK，误判为 IC 不接受
+ * 命令。最终确认是 FPC 排线座接触不良，接触修好后触摸恢复，故重新打开。
  *
- * ⚠ 设为 0 之后：界面只显示不响应，长按进设置也一并失效。
+ * 若日后触摸又出现「地址 ACK、读数据 NACK」，优先查排线与 ZIF 座。
  * -------------------------------------------------------------- */
-#define BSP_TP_ENABLE       0
+#define BSP_TP_ENABLE       1
 
 #define BSP_TP_SWAP_XY      1
 #define BSP_TP_FLIP_X       0
 #define BSP_TP_FLIP_Y       0
-#define BSP_TP_DEBUG_LOG    0       /* 1 = 串口打印 raw / 映射后坐标 */
+#define BSP_TP_DEBUG_LOG    1       /* 1 = 串口打印 raw / 映射后坐标 */
+
+/* 抬起去抖：连续读到多少次「无手指」才判定真正抬起。
+ * AXS15231B 按住不动时会偶发一两帧误报无手指，不去抖会导致
+ * 按下/松开每 20~50 ms 抖一次，长按计时永远归零（实测）。
+ * 采样周期 10 ms，5 次 = 50 ms，肉眼看不出延迟。 */
+#define BSP_TP_RELEASE_DEBOUNCE  5
 
 /* LVGL 的输入采样周期。默认取 LV_DEF_REFR_PERIOD = 33 ms，
  * 意味着一次快速点按（按下+抬起 < 33 ms）有可能整个被漏掉，
@@ -205,3 +213,27 @@
 /* 横屏逻辑分辨率（旋转 90° 之后 LVGL 看到的大小） */
 #define APP_UI_H_RES        ((BSP_LCD_ROTATE_90) ? BSP_LCD_V_RES : BSP_LCD_H_RES)
 #define APP_UI_V_RES        ((BSP_LCD_ROTATE_90) ? BSP_LCD_H_RES : BSP_LCD_V_RES)
+
+/* =====================================================================
+ * 7. RS485（半双工，Modbus RTU 从站）
+ * =====================================================================
+ * ⚠ 下面三个引脚必须按你的原理图改，改错了收不到任何数据。
+ *   TX  = ESP32 的 UART TX  →  收发器 DI
+ *   RX  = ESP32 的 UART RX  ←  收发器 RO
+ *   DE  = 收发器 DE 与 /RE 并在一起（高电平发送，低电平接收）
+ *
+ * 若板上 DE 直接固定为发送（有些板把 DE 接 3.3V），把
+ * BSP_RS485_USE_DE 设为 0，此时只能发不能收，仅适合单向广播。
+ * --------------------------------------------------------------------- */
+#define BSP_RS485_UART_PORT     1               /* UART1，UART0 留给日志 */
+#define BSP_PIN_RS485_TX        GPIO_NUM_4
+#define BSP_PIN_RS485_RX        GPIO_NUM_5
+#define BSP_PIN_RS485_DE        GPIO_NUM_6
+#define BSP_RS485_USE_DE        1               /* 1 = 用 GPIO 控制收发方向 */
+
+#define BSP_RS485_BAUD          115200
+#define BSP_RS485_SLAVE_ADDR    1               /* 1~247，0 为广播 */
+
+/* 帧间隔判定：Modbus RTU 规定 3.5 个字符时间。
+ * 9600 下 1 字符 ≈ 1.15 ms，3.5 字符 ≈ 4 ms，这里留余量取 6 ms。 */
+#define BSP_RS485_FRAME_GAP_MS  6

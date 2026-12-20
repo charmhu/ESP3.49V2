@@ -123,8 +123,7 @@ void app_main(void)
     }
     bsp_lcd_backlight_ramp(BSP_BL_MAX_PERCENT, 300);
 
-    ESP_LOGI(TAG, "===== 已就绪：长按屏幕中央 %d ms 输入密码 %s 进入设置 =====",
-             APP_LONGPRESS_MS, APP_SETTINGS_PASSWORD);
+    ESP_LOGI(TAG, "===== 已就绪：长按屏幕中央 %d ms 进入设置 =====", APP_LONGPRESS_MS);
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(APP_HEARTBEAT_MS > 0 ? APP_HEARTBEAT_MS : 5000));

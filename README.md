@@ -268,6 +268,26 @@ I app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
 
 `QSPI失败` 涨 → 屏的传输链路问题；`触摸失败` 持续涨 → 触摸没通。
 
+### Windows 串口记录与手动上传
+
+在**连接开发板的电脑**上执行 `git pull --ff-only`，编译烧录后关闭 IDF Monitor 等占用串口的工具。在工程根目录的 PowerShell 终端运行：
+
+```powershell
+powershell.exe -NoProfile -File .\serial.ps1
+```
+
+按列表输入实际端口，例如 `COM26`。已知端口时可直接用 `powershell.exe -NoProfile -File .\serial.ps1 -Port COM26`，先启动记录器再给板子上电。记录器使用 115200、8N1，拔插后等待原端口重连。若端口号改变，按 Q 退出并重新选择。
+
+看到画面后按 **N** 标记正常、**S** 标记雪花、**B** 标记黑屏；按 SW1 前按 **R** 做标记（不会操作硬件）。保留至少一次 5 秒心跳再拔电。按 **Q** 结束并显示上传命令。USB 重新枚举可能漏掉启动早期日志；需要完整记录时可使用独立的 3.3 V USB 转串口适配器，接 H1 的 UART0 TX 到适配器 RX 并共地，不接电源线。
+
+`logs` 下的 UTF-8 日志默认不提交。先打开文件检查是否含敏感信息，确认可向仓库所有读者公开后，再运行脚本打印的命令（下面仅为文件名示例）：
+
+```powershell
+powershell.exe -NoProfile -File .\serial.ps1 -Upload lcd-20261220-123000-001-COM26.log
+```
+
+要求本地 `main` 与 `origin/main` 同步、暂存区为空。输入大写 `PUSH` 仅提交并推送指定日志，其他输入取消。若提交已成功但推送失败，先检查 `git status`，同步后用 `git push origin main` 重试。分析电脑执行 `git pull --ff-only` 后即可读取日志。
+
 ---
 
 ## 9. 编译与烧录（手动）

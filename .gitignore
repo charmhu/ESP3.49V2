@@ -7,7 +7,6 @@ build/
 *.map
 
 # Local serial captures; upload only a reviewed file.
-/logs/*.log
 
 # ---------- 缓存 / 索引 ----------
 .cache/

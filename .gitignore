@@ -1,0 +1,24 @@
+# ---------- 编译产物 ----------
+build/
+*.o
+*.a
+*.bin
+*.elf
+*.map
+
+# ---------- 缓存 / 索引 ----------
+.cache/
+.screenshots/
+.clangd
+
+# ---------- 组件管理器自动还原（见 main/idf_component.yml + dependencies.lock） ----------
+managed_components/
+
+# ---------- 编辑器 / IDE ----------
+.vscode/
+*.code-workspace
+
+# ---------- 系统 ----------
+Thumbs.db
+.DS_Store
+desktop.ini

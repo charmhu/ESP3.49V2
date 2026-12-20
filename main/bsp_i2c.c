@@ -63,8 +63,17 @@ int bsp_i2c_scan(void)
     };
 
     int found = 0;
+#if BSP_LCD_DIAGNOSTICS
+    ESP_LOGI(TAG, "[DIAG] before probe SDA(IO17)=%d SCL(IO18)=%d",
+             gpio_get_level(BSP_PIN_I2C_SDA), gpio_get_level(BSP_PIN_I2C_SCL));
+#endif
     for (size_t i = 0; i < sizeof(devs) / sizeof(devs[0]); i++) {
-        if (i2c_master_probe(s_bus, devs[i].addr, 20) == ESP_OK) {
+        esp_err_t err = i2c_master_probe(s_bus, devs[i].addr, 20);
+#if BSP_LCD_DIAGNOSTICS
+        ESP_LOGI(TAG, "[DIAG] probe 0x%02X=%s SDA=%d SCL=%d", devs[i].addr, esp_err_to_name(err),
+                 gpio_get_level(BSP_PIN_I2C_SDA), gpio_get_level(BSP_PIN_I2C_SCL));
+#endif
+        if (err == ESP_OK) {
             ESP_LOGI(TAG, "I²C 0x%02X  %s", devs[i].addr, devs[i].name);
             found++;
         } else {

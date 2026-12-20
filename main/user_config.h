@@ -27,6 +27,9 @@
 #define BSP_LCD_V_RES       640
 #define BSP_LCD_BPP         16
 
+/* 诊断版：上电五色测试，UI 显示 15 秒后仅复位 LCD 一次。正常使用改为 0。 */
+#define BSP_LCD_DIAGNOSTICS 1
+
 /* 1 = 横屏（逻辑 640x172）；0 = 竖屏（逻辑 172x640） */
 #define BSP_LCD_ROTATE_90   1
 

@@ -263,6 +263,27 @@ static bool lcd_te_wait(void)
     }
     return false;
 }
+
+#if BSP_LCD_DIAGNOSTICS
+static void lcd_measure_te(void)
+{
+    int64_t first = 0;
+    for (int edge = 0; edge <= 4; ++edge) {
+        if (!lcd_te_wait()) {
+            ESP_LOGW(TAG, "[DIAG] TE timeout after %d edges", edge);
+            return;
+        }
+        if (edge == 0) {
+            first = esp_timer_get_time();
+        }
+    }
+    const int64_t elapsed = esp_timer_get_time() - first;
+    if (elapsed > 0) {
+        ESP_LOGI(TAG, "[DIAG] TE 4 periods=%lld us, approx %lld Hz",
+                 (long long)elapsed, (long long)((4000000 + elapsed / 2) / elapsed));
+    }
+}
+#endif
 #endif
 
 esp_lcd_panel_handle_t bsp_lcd_panel(void)
@@ -275,15 +296,21 @@ uint32_t bsp_lcd_draw_fail_count(void)
     return s_draw_fail_cnt;
 }
 
-static esp_err_t lcd_fill_black(void);
+static esp_err_t lcd_fill_color(uint16_t color);
 
-static esp_err_t lcd_start_panel(void)
+static esp_err_t lcd_start_panel(bool require_te)
 {
     ESP_RETURN_ON_ERROR(lcd_wait_dma(), TAG, "上次 DMA 未完成");
     ESP_RETURN_ON_ERROR(gpio_set_level(BSP_PIN_LCD_RST, 0), TAG, "RST low");
     vTaskDelay(pdMS_TO_TICKS(100));
+#if BSP_LCD_DIAGNOSTICS
+    ESP_LOGI(TAG, "[DIAG] RST asserted: IO%d=%d", BSP_PIN_LCD_RST, gpio_get_level(BSP_PIN_LCD_RST));
+#endif
     ESP_RETURN_ON_ERROR(gpio_set_level(BSP_PIN_LCD_RST, 1), TAG, "RST high");
     vTaskDelay(pdMS_TO_TICKS(250));
+#if BSP_LCD_DIAGNOSTICS
+    ESP_LOGI(TAG, "[DIAG] RST released: IO%d=%d", BSP_PIN_LCD_RST, gpio_get_level(BSP_PIN_LCD_RST));
+#endif
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "panel init failed");
 #if BSP_LCD_TE_SYNC
     ESP_RETURN_ON_ERROR(lcd_te_init(), TAG, "TE init failed");
@@ -291,15 +318,20 @@ static esp_err_t lcd_start_panel(void)
     s_te_fail = 0;
     if (!s_te_enabled) {
         ESP_LOGW(TAG, "未检测到连续 TE 边沿（IO%d），检查 R82 和面板初始化", BSP_PIN_LCD_TE);
-        if (s_start_attempt == 1) {
+        if (require_te) {
             return ESP_ERR_TIMEOUT;
         }
         ESP_LOGW(TAG, "本次关闭 TE 同步，继续检查清屏和首帧传输");
     } else {
         ESP_LOGI(TAG, "检测到连续 TE 边沿（IO%d）", BSP_PIN_LCD_TE);
+#if BSP_LCD_DIAGNOSTICS
+        lcd_measure_te();
+#endif
     }
 #endif
-    return lcd_fill_black();
+    ESP_RETURN_ON_ERROR(lcd_fill_color(0), TAG, "清屏失败");
+    ESP_LOGI(TAG, "清屏数据发送完成（%dx%d）", BSP_LCD_H_RES, BSP_LCD_V_RES);
+    return ESP_OK;
 }
 
 static esp_err_t lcd_start_with_retry(void)
@@ -307,7 +339,7 @@ static esp_err_t lcd_start_with_retry(void)
     esp_err_t err = ESP_FAIL;
     while (s_start_attempt < LCD_START_ATTEMPTS) {
         ++s_start_attempt;
-        err = lcd_start_panel();
+        err = lcd_start_panel(s_start_attempt == 1);
         if (err == ESP_OK) {
             break;
         }
@@ -531,18 +563,49 @@ void bsp_lcd_lvgl_unlock(void)
     }
 }
 
-static esp_err_t lcd_fill_black(void)
+static esp_err_t lcd_fill_color(uint16_t color)
 {
-    memset(s_dma_buf, 0x00, BSP_LCD_CHUNK_BYTES);
-
+#if BSP_LCD_RGB565_SWAP
+    color = __builtin_bswap16(color);
+#endif
+    uint16_t *pixels = (uint16_t *)s_dma_buf;
+    for (size_t i = 0; i < BSP_LCD_CHUNK_BYTES / sizeof(*pixels); ++i) {
+        pixels[i] = color;
+    }
     for (int i = 0; i < BSP_LCD_CHUNKS; i++) {
         const int y = i * BSP_LCD_DMA_CHUNK_LINES;
-
-        ESP_RETURN_ON_ERROR(lcd_send_chunk(y), TAG, "清屏失败 y=%d", y);
+        ESP_RETURN_ON_ERROR(lcd_send_chunk(y), TAG, "纯色传输失败 y=%d", y);
     }
-    ESP_LOGI(TAG, "清屏数据发送完成（%dx%d）", BSP_LCD_H_RES, BSP_LCD_V_RES);
     return ESP_OK;
 }
+
+#if BSP_LCD_DIAGNOSTICS
+esp_err_t bsp_lcd_test_colors(void)
+{
+    static const struct {
+        const char *name;
+        uint16_t color;
+    } colors[] = {
+        {"RED", 0xF800}, {"GREEN", 0x07E0}, {"BLUE", 0x001F},
+        {"WHITE", 0xFFFF}, {"BLACK", 0x0000},
+    };
+    for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]); ++i) {
+        esp_err_t err = lcd_fill_color(colors[i].color);
+        if (err != ESP_OK) {
+            bsp_lcd_backlight_set(0);
+            ESP_LOGE(TAG, "[DIAG] %s failed: %s", colors[i].name, esp_err_to_name(err));
+            return err;
+        }
+        if (i == 0) {
+            bsp_lcd_backlight_set(BSP_BL_MAX_PERCENT);
+        }
+        ESP_LOGI(TAG, "[DIAG] COLOR %s sent, hold 1s", colors[i].name);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    bsp_lcd_backlight_set(0);
+    return ESP_OK;
+}
+#endif
 
 esp_err_t bsp_lcd_lvgl_init(void)
 {
@@ -592,14 +655,31 @@ esp_err_t bsp_lcd_lvgl_init(void)
     return ESP_OK;
 }
 
+static esp_err_t lcd_redraw_ui(void)
+{
+    s_flush_result = ESP_ERR_INVALID_STATE;
+    lv_obj_invalidate(lv_display_get_screen_active(s_disp));
+    lv_refr_now(s_disp);
+    return s_flush_result;
+}
+
+#if BSP_LCD_DIAGNOSTICS
+esp_err_t bsp_lcd_test_reset(void)
+{
+#if BSP_LCD_TE_SYNC
+    lcd_measure_te();
+#endif
+    ESP_RETURN_ON_ERROR(lcd_start_panel(false), TAG, "[DIAG] LCD reset failed");
+    ESP_RETURN_ON_ERROR(lcd_redraw_ui(), TAG, "[DIAG] UI redraw failed");
+    return ESP_OK;
+}
+#endif
+
 esp_err_t bsp_lcd_lvgl_start(void)
 {
     /* UI 建好后才同步刷新，避免把 LVGL 默认空白页当作首帧。 */
     for (;;) {
-        s_flush_result = ESP_ERR_INVALID_STATE;
-        lv_obj_invalidate(lv_display_get_screen_active(s_disp));
-        lv_refr_now(s_disp);
-        if (s_flush_result == ESP_OK) {
+        if (lcd_redraw_ui() == ESP_OK) {
             break;
         }
         ESP_LOGW(TAG, "UI 首帧 %d/%d 失败：%s", s_start_attempt, LCD_START_ATTEMPTS, esp_err_to_name(s_flush_result));

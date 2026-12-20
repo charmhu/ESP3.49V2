@@ -270,6 +270,15 @@ I app: [心跳] 背光=60%  QSPI失败=0  触摸失败=0  内部RAM=103KB
 
 ### Windows 串口记录与手动上传
 
+当前 `main/user_config.h` 中 `BSP_LCD_DIAGNOSTICS=1` 为诊断版。改成 `0` 并重新编译可关闭五色测试、信号采样及定时复位。触摸开关保持不变。
+
+每次开机记录至少 30 秒：
+
+1. 记录 `[DIAG]` 下的 RST 电平、TE 四个周期的估算频率、I²C 探测前后 SDA/SCL 电平及两个地址的返回码。电平是 GPIO 采样，不是电压波形。
+2. 直接从内部 DMA 缓冲发送红、绿、蓝、白、黑各 1 秒，不经过 LVGL、旋转和 PSRAM 帧缓冲。最后一秒黑色是预期行为。五色按序正常按 N，雪花按 S，异常黑屏按 B。
+3. 看到 `UI BEFORE RESET` 后再次按 N/S/B 记录界面。不要按 SW1 或拔电。
+4. UI 亮起约 15 秒后背光短暂关闭，程序在 LVGL 锁内仅复位一次 LCD、重新初始化、重画 UI 和复查 I²C，不重启 ESP32。看到 `UI AFTER RESET` 后再按 N/S/B。若复位或重画报错，背光保持关闭。`ESP_OK` 仅表示主控侧调用成功。
+
 在**连接开发板的电脑**上执行 `git pull --ff-only`，编译烧录后关闭 IDF Monitor 等占用串口的工具。在工程根目录的 PowerShell 终端运行：
 
 ```powershell

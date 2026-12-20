@@ -75,6 +75,30 @@ static void print_sysinfo(void)
     }
 }
 
+#if BSP_LCD_DIAGNOSTICS
+static void test_lcd_recovery(void)
+{
+    if (!bsp_lcd_lvgl_lock(1000)) {
+        ESP_LOGE(TAG, "[DIAG] LCD reset skipped: LVGL lock timeout");
+        return;
+    }
+    ESP_LOGI(TAG, "[DIAG] BEFORE LCD RESET: SDA=%d SCL=%d RST=%d",
+             gpio_get_level(BSP_PIN_I2C_SDA), gpio_get_level(BSP_PIN_I2C_SCL),
+             gpio_get_level(BSP_PIN_LCD_RST));
+    bsp_lcd_backlight_set(0);
+    esp_err_t err = bsp_lcd_test_reset();
+    ESP_LOGI(TAG, "[DIAG] AFTER LCD RESET: %s", esp_err_to_name(err));
+    bsp_i2c_scan();
+    bsp_lcd_lvgl_unlock();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "[DIAG] LCD 恢复测试失败，背光保持关闭");
+        return;
+    }
+    bsp_lcd_backlight_ramp(BSP_BL_MAX_PERCENT, 300);
+    ESP_LOGI(TAG, "[DIAG] UI AFTER RESET: N=normal S=snow B=black");
+}
+#endif
+
 void app_main(void)
 {
     bsp_lcd_backlight_init();
@@ -100,6 +124,13 @@ void app_main(void)
     ESP_ERROR_CHECK(bsp_i2c_init());
     bsp_i2c_scan();
 
+#if BSP_LCD_DIAGNOSTICS
+    ESP_LOGI(TAG, "[DIAG] Direct DMA: RED GREEN BLUE WHITE BLACK, no LVGL");
+    if (bsp_lcd_test_colors() != ESP_OK) {
+        return;
+    }
+#endif
+
     /* ---------- 4. LVGL ---------- */
     lcd_err = bsp_lcd_lvgl_init();
     if (lcd_err != ESP_OK) {
@@ -123,10 +154,28 @@ void app_main(void)
     }
     bsp_lcd_backlight_ramp(BSP_BL_MAX_PERCENT, 300);
 
+#if BSP_LCD_DIAGNOSTICS
+    ESP_LOGI(TAG, "[DIAG] UI BEFORE RESET: N=normal S=snow B=black; LCD reset once in 15s");
+    const TickType_t ui_start = xTaskGetTickCount();
+    bool reset_pending = true;
+#else
     ESP_LOGI(TAG, "===== 已就绪：长按屏幕中央 %d ms 进入设置 =====", APP_LONGPRESS_MS);
+#endif
 
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(APP_HEARTBEAT_MS > 0 ? APP_HEARTBEAT_MS : 5000));
+        TickType_t wait = pdMS_TO_TICKS(APP_HEARTBEAT_MS > 0 ? APP_HEARTBEAT_MS : 5000);
+#if BSP_LCD_DIAGNOSTICS
+        if (reset_pending) {
+            TickType_t elapsed = xTaskGetTickCount() - ui_start;
+            if (elapsed >= pdMS_TO_TICKS(15000)) {
+                reset_pending = false;
+                test_lcd_recovery();
+            } else if (wait > pdMS_TO_TICKS(15000) - elapsed) {
+                wait = pdMS_TO_TICKS(15000) - elapsed;
+            }
+        }
+#endif
+        vTaskDelay(wait);
 #if APP_HEARTBEAT_MS > 0
         ESP_LOGI(TAG, "[心跳] 背光=%u%%  QSPI失败=%u  触摸失败=%u  内部RAM=%uKB",
                  (unsigned)bsp_lcd_backlight_get(),

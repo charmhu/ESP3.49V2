@@ -9,6 +9,7 @@
 #include "esp_err.h"
 #include "esp_lcd_panel_ops.h"
 #include "lvgl.h"
+#include "user_config.h"
 
 /** 背光 PWM 初始化，占空比 0（灭）。必须在屏初始化之前调用。 */
 void bsp_lcd_backlight_init(void);
@@ -36,6 +37,14 @@ esp_err_t bsp_lcd_lvgl_init(void);
 
 /** 建好 UI 后发送首帧并启动刷新任务，成功后才可开背光。 */
 esp_err_t bsp_lcd_lvgl_start(void);
+
+#if BSP_LCD_DIAGNOSTICS
+/** 在 LVGL 初始化之前运行。 */
+esp_err_t bsp_lcd_test_colors(void);
+
+/** 调用方必须持有 LVGL 锁，期间背光关闭。 */
+esp_err_t bsp_lcd_test_reset(void);
+#endif
 
 lv_display_t *bsp_lcd_display(void);
 

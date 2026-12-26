@@ -7,7 +7,7 @@
  *      发送后靠 uart_wait_tx_idle_polling() 保证最后一个停止位真正发完，
  *      不会出现「刚发完就切回接收、把末字节截断」的经典问题。
  *   3. 帧边界用「空闲间隔」判定：Modbus RTU 规定 3.5 字符时间，
- *      9600 下约 4 ms，配置成 6 ms 留余量。
+ *      9600 下约 4 ms。
  * ===================================================================== */
 
 #include "bsp_rs485.h"
@@ -22,6 +22,8 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_rom_sys.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 
 #include "user_config.h"
 
@@ -41,6 +43,8 @@ static const char *TAG = "rs485";
 
 static uint16_t s_regs[BSP_RS485_REG_COUNT];
 static uint8_t  s_slave_addr = BSP_RS485_SLAVE_ADDR;
+static portMUX_TYPE s_state_mux = portMUX_INITIALIZER_UNLOCKED;
+static bool s_nvs_ready;
 
 static uint32_t s_rx_frames;
 static uint32_t s_tx_frames;
@@ -133,7 +137,7 @@ static void mb_handle_frame(const uint8_t *f, int len)
         ESP_LOGD(TAG, "忽略广播帧");
         return;
     }
-    if (addr != s_slave_addr) {
+    if (addr != bsp_rs485_get_slave_addr()) {
         return;
     }
 
@@ -142,7 +146,7 @@ static void mb_handle_frame(const uint8_t *f, int len)
     switch (fc) {
     /* ---------- 03 读保持寄存器 ---------- */
     case MB_FC_READ_HOLDING: {
-        if (len < 8) {
+        if (len != 8) {
             return;
         }
         uint16_t start = (uint16_t)(((uint16_t)f[2] << 8) | f[3]);
@@ -157,11 +161,17 @@ static void mb_handle_frame(const uint8_t *f, int len)
         r[p++] = addr;
         r[p++] = fc;
         r[p++] = (uint8_t)(count * 2);
+        portENTER_CRITICAL(&s_state_mux);
+        if (addr != s_slave_addr) {
+            portEXIT_CRITICAL(&s_state_mux);
+            return;
+        }
         for (uint16_t i = 0; i < count; i++) {
             uint16_t v = s_regs[start + i];
             r[p++] = (uint8_t)(v >> 8);
             r[p++] = (uint8_t)(v & 0xFF);
         }
+        portEXIT_CRITICAL(&s_state_mux);
         uint16_t c = mb_crc16(r, p);
         r[p++] = (uint8_t)(c & 0xFF);
         r[p++] = (uint8_t)(c >> 8);
@@ -171,7 +181,7 @@ static void mb_handle_frame(const uint8_t *f, int len)
 
     /* ---------- 06 写单个寄存器 ---------- */
     case MB_FC_WRITE_SINGLE: {
-        if (len < 8) {
+        if (len != 8) {
             return;
         }
         uint16_t start = (uint16_t)(((uint16_t)f[2] << 8) | f[3]);
@@ -180,7 +190,13 @@ static void mb_handle_frame(const uint8_t *f, int len)
             send_exception(addr, fc, MB_EXC_ILLEGAL_ADDR);
             return;
         }
+        portENTER_CRITICAL(&s_state_mux);
+        if (addr != s_slave_addr) {
+            portEXIT_CRITICAL(&s_state_mux);
+            return;
+        }
         s_regs[start] = val;
+        portEXIT_CRITICAL(&s_state_mux);
         rs485_send(f, 8);           /* 正常响应 = 原帧回显 */
         break;
     }
@@ -194,13 +210,19 @@ static void mb_handle_frame(const uint8_t *f, int len)
         uint16_t count = (uint16_t)(((uint16_t)f[4] << 8) | f[5]);
         uint8_t  bytes = f[6];
         if (count == 0 || count > 123 || bytes != (uint8_t)(count * 2) ||
-            !reg_range_ok(start, count) || len < (9 + bytes)) {
+            !reg_range_ok(start, count) || len != (9 + bytes)) {
             send_exception(addr, fc, MB_EXC_ILLEGAL_ADDR);
+            return;
+        }
+        portENTER_CRITICAL(&s_state_mux);
+        if (addr != s_slave_addr) {
+            portEXIT_CRITICAL(&s_state_mux);
             return;
         }
         for (uint16_t i = 0; i < count; i++) {
             s_regs[start + i] = (uint16_t)(((uint16_t)f[7 + i * 2] << 8) | f[8 + i * 2]);
         }
+        portEXIT_CRITICAL(&s_state_mux);
         uint8_t r[8];
         memcpy(r, f, 6);            /* 地址 + 功能码 + 起始 + 数量 */
         uint16_t c = mb_crc16(r, 6);
@@ -230,10 +252,15 @@ static void rs485_task(void *arg)
 
     for (;;) {
         uint8_t b;
-        int n = uart_read_bytes(RS485_UART, &b, 1, pdMS_TO_TICKS(10));
+        TickType_t wait = pdMS_TO_TICKS(1);
+        int n = uart_read_bytes(RS485_UART, &b, 1, wait ? wait : 1);
         int64_t now = esp_timer_get_time();
 
         if (n == 1) {
+            if (len > 0 && (now - last_us) >= gap_us) {
+                mb_handle_frame(buf, len);
+                len = 0;
+            }
             if (len < (int)sizeof(buf)) {
                 buf[len++] = b;
             } else {
@@ -252,6 +279,30 @@ static void rs485_task(void *arg)
  * ------------------------------------------------------------------- */
 esp_err_t bsp_rs485_init(void)
 {
+    esp_err_t nvs_err = nvs_flash_init();
+    s_nvs_ready = nvs_err == ESP_OK;
+    if (s_nvs_ready) {
+        nvs_handle_t handle;
+        nvs_err = nvs_open("rs485", NVS_READONLY, &handle);
+        if (nvs_err == ESP_OK) {
+            uint8_t stored = 0;
+            nvs_err = nvs_get_u8(handle, "role_addr", &stored);
+            nvs_close(handle);
+            if (nvs_err == ESP_OK && (stored == 4 || stored == 5 || stored == 6 || stored == 8)) {
+                s_slave_addr = stored;
+            } else if (nvs_err == ESP_OK) {
+                ESP_LOGW(TAG, "已保存的角色地址无效: %u，使用未配置地址 %u",
+                         (unsigned)stored, (unsigned)s_slave_addr);
+            } else if (nvs_err != ESP_ERR_NVS_NOT_FOUND) {
+                ESP_LOGE(TAG, "读取角色地址失败: %s", esp_err_to_name(nvs_err));
+            }
+        } else if (nvs_err != ESP_ERR_NVS_NOT_FOUND) {
+            ESP_LOGE(TAG, "打开角色配置失败: %s", esp_err_to_name(nvs_err));
+        }
+    } else {
+        ESP_LOGE(TAG, "NVS 初始化失败，角色无法保存: %s", esp_err_to_name(nvs_err));
+    }
+
 #if BSP_RS485_USE_DE
     gpio_config_t io = {
         .pin_bit_mask = (1ULL << BSP_PIN_RS485_DE),
@@ -302,29 +353,74 @@ esp_err_t bsp_rs485_init(void)
     return ESP_OK;
 }
 
-void bsp_rs485_set_slave_addr(uint8_t addr)
+esp_err_t bsp_rs485_set_slave_addr(uint8_t addr)
 {
-    if (addr >= 1 && addr <= 247) {
-        s_slave_addr = addr;
-        ESP_LOGI(TAG, "从站地址改为 %u", (unsigned)addr);
+    if (addr != 4 && addr != 5 && addr != 6 && addr != 8) {
+        return ESP_ERR_INVALID_ARG;
     }
+    if (!s_nvs_ready) {
+        ESP_LOGE(TAG, "NVS 不可用，无法保存角色");
+        return ESP_ERR_INVALID_STATE;
+    }
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open("rs485", NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "打开角色配置失败: %s", esp_err_to_name(err));
+        return err;
+    }
+    err = nvs_set_u8(handle, "role_addr", addr);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "保存角色地址失败: %s", esp_err_to_name(err));
+        return err;
+    }
+    portENTER_CRITICAL(&s_state_mux);
+    if (s_slave_addr != addr) {
+        s_regs[0] = 0;
+        s_regs[1] = 0;
+        s_regs[4] = 0;
+        s_regs[5] = 0;
+        s_slave_addr = addr;
+    }
+    portEXIT_CRITICAL(&s_state_mux);
+    ESP_LOGI(TAG, "角色地址已保存: %u", (unsigned)addr);
+    return ESP_OK;
 }
 
 uint8_t bsp_rs485_get_slave_addr(void)
 {
-    return s_slave_addr;
+    portENTER_CRITICAL(&s_state_mux);
+    uint8_t addr = s_slave_addr;
+    portEXIT_CRITICAL(&s_state_mux);
+    return addr;
 }
 
 void bsp_rs485_reg_set(uint16_t idx, uint16_t val)
 {
     if (idx < BSP_RS485_REG_COUNT) {
+        portENTER_CRITICAL(&s_state_mux);
         s_regs[idx] = val;
+        portEXIT_CRITICAL(&s_state_mux);
     }
 }
 
 uint16_t bsp_rs485_reg_get(uint16_t idx)
 {
-    return (idx < BSP_RS485_REG_COUNT) ? s_regs[idx] : 0;
+    portENTER_CRITICAL(&s_state_mux);
+    uint16_t value = (idx < BSP_RS485_REG_COUNT) ? s_regs[idx] : 0;
+    portEXIT_CRITICAL(&s_state_mux);
+    return value;
+}
+
+void bsp_rs485_get_display_values(uint16_t *value0, uint16_t *value1)
+{
+    portENTER_CRITICAL(&s_state_mux);
+    *value0 = s_regs[0];
+    *value1 = s_regs[1];
+    portEXIT_CRITICAL(&s_state_mux);
 }
 
 uint32_t bsp_rs485_rx_frames(void)  { return s_rx_frames; }

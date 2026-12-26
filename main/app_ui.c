@@ -2,40 +2,38 @@
  * @file    app_ui.c
  * @brief   640x172 横屏界面：主界面 + 长按密码 + 设置界面
  *
- * 主界面严格按 3.49.png 的像素坐标与色值还原（见下方 MAIN_* 常量）。
+ * 主界面按所选角色显示侧推或全回转数据。
  * 长按屏幕中央空白处 5 秒 → 密码框（hjh123）→ 设置界面。
- * 设置界面照搬参考工程的三张卡片（固件版本 / 485 从站地址 / WiFi），
- * 小屏放不下纵向排布，改成横排三卡；功能只做静态显示。
+ * 设置界面提供固件版本与 RS485 角色配置。
  */
 #include <stdio.h>
 #include <string.h>
 
-#include "esp_log.h"
-#include "lvgl.h"
-
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-
 #include "app_ui.h"
-#include "bsp_lcd.h"
-#include "bsp_rs485.h"
 #include "user_config.h"
+
+#ifdef LCD349_DESKTOP
+#include "desktop.h"
+#else
+#include "esp_log.h"
+#include "bsp_rs485.h"
+#endif
 
 LV_FONT_DECLARE(lv_font_zh16);
 LV_FONT_DECLARE(lv_font_zh20);
 LV_FONT_DECLARE(lv_font_zh24);
+LV_FONT_DECLARE(lv_font_zh_roles20);
+LV_IMAGE_DECLARE(hjh_splash);
 
 static const char *TAG = "app_ui";
 
 /* ---------------- 配色（取自 3.49.png 实测像素） ---------------- */
-#define C_BG          0x14191E     /* 主界面整体底色 */
+#define C_BG          0x000000     /* 主界面整体底色 */
 #define C_BTN_GRAY    0x21272E     /* 同步 / 停止 底色 */
 #define C_BTN_GRAY_BRD 0x2D353C    /* 灰按钮 1px 描边 */
 #define C_BLUE        0x0884F8     /* 启动 底色 */
 #define C_WHITE       0xFFFFFF
-#define C_MAIN_TXT    0xD6D6D7     /* 「前」/「后」字色 */
 #define C_GRAY_TXT    0xB8C2CC     /* 灰按钮文字 */
-#define C_BOX_BRD     0x8B836C     /* 左四 / 右三 描边框 */
 
 #define C_CARD        0x15181C     /* 设置卡片底 */
 #define C_CARD_BRD    0x252A30
@@ -43,6 +41,7 @@ static const char *TAG = "app_ui";
 #define C_DIM2        0x8A929B
 #define C_GREEN       0x35D07F
 #define C_RED         0xEF4444
+#define C_CYAN        0x00C7FF
 
 /* ---------------- 主界面几何（3.49.png 实测） ---------------- */
 #define MAIN_BTN_Y    30
@@ -51,6 +50,8 @@ static const char *TAG = "app_ui";
 static lv_obj_t *s_scr_main;
 static lv_obj_t *s_scr_set;
 static lv_obj_t *s_main_btn[3];      /* 启动 / 同步 / 停止 */
+static lv_obj_t *s_data_name[2];
+static lv_obj_t *s_data_value[2];
 static uint16_t  s_last_ctrl = 0x0001;   /* 最近一次已知的控制字，用于检测 Modbus 写 */
 
 static lv_obj_t *s_overlay;          /* 密码弹窗 */
@@ -65,8 +66,15 @@ static uint32_t s_report_tick;      /* 长按进度日志用 */
 static lv_obj_t *s_ver_status;
 static lv_obj_t *s_addr_value;
 static lv_obj_t *s_addr_status;
-static uint8_t   s_pending_addr = 1;
-static lv_obj_t *s_digit_btn[10];
+static uint8_t   s_pending_addr;
+static lv_obj_t *s_role_btn[4];
+
+static const struct {
+    uint8_t addr;
+    const char *name;
+} k_roles[] = {
+    {4, "侧推前"}, {5, "侧推后"}, {6, "全回转左"}, {8, "全回转右"},
+};
 
 static void dialog_open(void);
 
@@ -166,7 +174,8 @@ static void press_zone_event_cb(lv_event_t *e)
 static void main_btn_highlight(int idx)
 {
     for (int i = 0; i < 3; i++) {
-        lv_obj_set_style_bg_color(s_main_btn[i], lv_color_hex(i == idx ? C_BLUE : C_BTN_GRAY), 0);
+        uint32_t bg = i == idx ? (idx == 2 ? 0xFF0000 : C_BLUE) : C_BTN_GRAY;
+        lv_obj_set_style_bg_color(s_main_btn[i], lv_color_hex(bg), 0);
         lv_obj_t *lbl = lv_obj_get_child(s_main_btn[i], 0);
         if (lbl) {
             lv_obj_set_style_text_color(lbl, lv_color_hex(i == idx ? C_WHITE : C_GRAY_TXT), 0);
@@ -187,10 +196,48 @@ static void main_btn_event_cb(lv_event_t *e)
     s_last_ctrl = bits;
 }
 
-/* 主站写寄存器 4 之后，200 ms 内反映到界面 */
+static void set_label_if_changed(lv_obj_t *label, const char *text)
+{
+    const char *current = lv_label_get_text(label);
+    if (!current || strcmp(current, text) != 0) {
+        lv_label_set_text(label, text);
+    }
+}
+
+static void refresh_display(void)
+{
+    uint8_t addr = bsp_rs485_get_slave_addr();
+    uint16_t raw0, raw1;
+    bsp_rs485_get_display_values(&raw0, &raw1);
+    int32_t first = raw0 < 0x8000 ? (int32_t)raw0 : (int32_t)raw0 - 0x10000;
+    int32_t second = raw1 < 0x8000 ? (int32_t)raw1 : (int32_t)raw1 - 0x10000;
+    bool thruster = addr == 4 || addr == 5;
+    bool azimuth = addr == 6 || addr == 8;
+    set_label_if_changed(s_data_name[0], thruster ? "侧推前" : azimuth ? "方向" : "未设置");
+    set_label_if_changed(s_data_name[1], thruster ? "侧推后" : azimuth ? "档位" : "--");
+
+    char text[24];
+    if (thruster && first >= -100 && first <= 100) {
+        snprintf(text, sizeof(text), "%ld%%", (long)first);
+    } else if (azimuth && raw0 <= 359) {
+        snprintf(text, sizeof(text), "%u°", (unsigned)raw0);
+    } else {
+        snprintf(text, sizeof(text), "--");
+    }
+    set_label_if_changed(s_data_value[0], text);
+    if ((thruster || azimuth) && second >= -100 && second <= 100) {
+        snprintf(text, sizeof(text), "%ld%%", (long)second);
+    } else {
+        snprintf(text, sizeof(text), "--");
+    }
+    set_label_if_changed(s_data_value[1], text);
+}
+
+/* 主站写寄存器之后，200 ms 内反映到界面 */
 static void rs485_poll_cb(lv_timer_t *t)
 {
     (void)t;
+    refresh_display();
     uint16_t bits = (uint16_t)(bsp_rs485_reg_get(4) & 0x0007);
     if (bits == s_last_ctrl) {
         return;
@@ -198,8 +245,8 @@ static void rs485_poll_cb(lv_timer_t *t)
     s_last_ctrl = bits;
 
     int idx = (bits & 0x0001) ? 0 : (bits & 0x0002) ? 1 : (bits & 0x0004) ? 2 : -1;
+    main_btn_highlight(idx);
     if (idx >= 0) {
-        main_btn_highlight(idx);
         ESP_LOGI(TAG, "Modbus 写控制字 0x%04X -> 按钮 %d", (unsigned)bits, idx);
     }
 }
@@ -221,27 +268,23 @@ static void create_main_screen(void)
     lv_obj_add_flag(zone, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(zone, press_zone_event_cb, LV_EVENT_ALL, NULL);
 
-    /* 左侧「前」「后」标签 */
-    lv_obj_t *l_front = label_new(s_scr_main, "前", &lv_font_zh20, C_MAIN_TXT);
-    lv_obj_set_pos(l_front, 30, 41);
-    lv_obj_t *l_back = label_new(s_scr_main, "后", &lv_font_zh20, C_MAIN_TXT);
-    lv_obj_set_pos(l_back, 30, 102);
-
-    /* 描边小框「左四」「右三」（只显示不可点） */
+    /* 左侧两行名称和数据由已保存角色决定。 */
     for (int i = 0; i < 2; i++) {
         lv_obj_t *box = lv_obj_create(s_scr_main);
         lv_obj_remove_style_all(box);
-        lv_obj_set_size(box, 93, 36);
-        lv_obj_set_pos(box, 58, 36 + i * 61);
+        lv_obj_set_size(box, 92, 36);
+        lv_obj_set_pos(box, 8, 36 + i * 61);
         lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, 0);
         lv_obj_set_style_radius(box, 3, 0);
         lv_obj_set_style_border_width(box, 2, 0);
-        lv_obj_set_style_border_color(box, lv_color_hex(C_BOX_BRD), 0);
+        lv_obj_set_style_border_color(box, lv_color_hex(C_CYAN), 0);
         lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_remove_flag(box, LV_OBJ_FLAG_CLICKABLE);
 
-        lv_obj_t *t = label_new(box, i == 0 ? "左四" : "右三", &lv_font_zh20, C_WHITE);
-        lv_obj_center(t);
+        s_data_name[i] = label_new(box, "--", &lv_font_zh_roles20, C_WHITE);
+        lv_obj_center(s_data_name[i]);
+        s_data_value[i] = label_new(s_scr_main, "--", &lv_font_zh_roles20, C_CYAN);
+        lv_obj_set_pos(s_data_value[i], 108, 42 + i * 61);
     }
 
     /* 三个大按钮：启动(蓝) / 同步 / 停止 */
@@ -261,8 +304,11 @@ static void create_main_screen(void)
         s_main_btn[i] = b;
     }
 
+    refresh_display();
     /* 轮询 Modbus 控制字，实现主站 → 界面的反向同步 */
-    lv_timer_create(rs485_poll_cb, 200, NULL);
+    if (!lv_timer_create(rs485_poll_cb, 200, NULL)) {
+        ESP_LOGE(TAG, "无法启动 RS485 界面刷新定时器");
+    }
 
     lv_screen_load(s_scr_main);
 }
@@ -432,26 +478,38 @@ static void version_check_cb(lv_event_t *e)
     lv_obj_set_style_text_color(s_ver_status, lv_color_hex(C_RED), 0);
 }
 
-static void digit_cb(lv_event_t *e)
+static void role_select_cb(lv_event_t *e)
 {
-    int d = (int)(intptr_t)lv_event_get_user_data(e);
-    s_pending_addr = (uint8_t)d;
+    int index = (int)(intptr_t)lv_event_get_user_data(e);
+    s_pending_addr = k_roles[index].addr;
 
-    for (int i = 1; i <= 9; i++) {
-        if (s_digit_btn[i]) {
-            lv_obj_set_style_bg_color(s_digit_btn[i], lv_color_hex(i == d ? C_BLUE : C_BTN_GRAY), 0);
-        }
+    for (int i = 0; i < 4; i++) {
+        lv_obj_set_style_bg_color(s_role_btn[i],
+                                  lv_color_hex(i == index ? C_BLUE : C_BTN_GRAY), 0);
     }
-    lv_label_set_text_fmt(s_addr_value, "%d", d);
-    lv_label_set_text(s_addr_status, "");
+    lv_label_set_text_fmt(s_addr_value, "%u", (unsigned)s_pending_addr);
+    lv_label_set_text(s_addr_status, "未保存");
+    lv_obj_set_style_text_color(s_addr_status, lv_color_hex(C_RED), 0);
 }
 
 static void addr_save_cb(lv_event_t *e)
 {
     (void)e;
-    /* 本工程未接 Modbus，只做界面反馈 */
-    lv_label_set_text(s_addr_status, "已保存");
-    lv_obj_set_style_text_color(s_addr_status, lv_color_hex(C_GREEN), 0);
+    uint8_t previous = bsp_rs485_get_slave_addr();
+    esp_err_t err = bsp_rs485_set_slave_addr(s_pending_addr);
+    if (err == ESP_OK) {
+        if (previous != s_pending_addr) {
+            s_last_ctrl = 0;
+            main_btn_highlight(-1);
+        }
+        refresh_display();
+        lv_label_set_text(s_addr_status, "已保存");
+        lv_obj_set_style_text_color(s_addr_status, lv_color_hex(C_GREEN), 0);
+    } else {
+        ESP_LOGE(TAG, "保存角色地址失败: %d", (int)err);
+        lv_label_set_text(s_addr_status, "保存失败");
+        lv_obj_set_style_text_color(s_addr_status, lv_color_hex(C_RED), 0);
+    }
 }
 
 static void create_settings_screen(void)
@@ -490,21 +548,18 @@ static void create_settings_screen(void)
     lv_obj_t *t2 = label_new(c2, "485 从站地址", &lv_font_zh24, C_WHITE);
     lv_obj_set_pos(t2, 12, 8);
 
-    for (int d = 1; d <= 9; d++) {
-        lv_obj_t *b = btn_new(c2, 12 + (d - 1) * 30, 44, 28, 30, "",
-                              &lv_font_zh20,
-                              d == s_pending_addr ? C_BLUE : C_BTN_GRAY,
-                              C_WHITE);
+    s_pending_addr = bsp_rs485_get_slave_addr();
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t *b = btn_new(c2, 10 + i * 70, 44, 68, 30, k_roles[i].name,
+                              &lv_font_zh16,
+                              k_roles[i].addr == s_pending_addr ? C_BLUE : C_BTN_GRAY, C_WHITE);
         lv_obj_set_style_radius(b, 5, 0);
-        lv_obj_t *lbl = lv_obj_get_child(b, 0);
-        if (lbl) {
-            lv_label_set_text_fmt(lbl, "%d", d);
-        }
-        lv_obj_add_event_cb(b, digit_cb, LV_EVENT_CLICKED, (void *)(intptr_t)d);
-        s_digit_btn[d] = b;
+        lv_obj_add_event_cb(b, role_select_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        s_role_btn[i] = b;
     }
 
-    s_addr_value = label_new(c2, "1", &lv_font_zh24, C_BLUE);
+    s_addr_value = label_new(c2, "", &lv_font_zh24, C_BLUE);
+    lv_label_set_text_fmt(s_addr_value, "%u", (unsigned)s_pending_addr);
     lv_obj_align(s_addr_value, LV_ALIGN_TOP_RIGHT, -12, 8);
 
     lv_obj_t *save = btn_new(c2, 12, 80, 90, 30, "保存", &lv_font_zh20, C_BTN_GRAY, C_WHITE);
@@ -517,12 +572,36 @@ static void create_settings_screen(void)
 /* =====================================================================
  * 初始化
  * ===================================================================== */
+static void splash_done_cb(lv_timer_t *timer)
+{
+    lv_obj_t *splash = lv_timer_get_user_data(timer);
+    lv_screen_load(s_scr_main);
+    lv_obj_delete_async(splash);
+}
+
 void app_ui_init(void)
 {
     create_main_screen();
     create_settings_screen();
 
     lv_timer_create(press_timer_cb, 100, NULL);
+
+    lv_obj_t *splash = lv_obj_create(NULL);
+    lv_obj_remove_style_all(splash);
+    lv_obj_set_style_bg_color(splash, lv_color_hex(C_BG), 0);
+    lv_obj_set_style_bg_opa(splash, LV_OPA_COVER, 0);
+    lv_obj_t *image = lv_image_create(splash);
+    lv_image_set_src(image, &hjh_splash);
+    lv_obj_center(image);
+    lv_screen_load(splash);
+    lv_timer_t *timer = lv_timer_create(splash_done_cb, 3000, splash);
+    if (timer) {
+        lv_timer_set_repeat_count(timer, 1);
+    } else {
+        ESP_LOGE(TAG, "无法启动开机画面定时器");
+        lv_screen_load(s_scr_main);
+        lv_obj_delete_async(splash);
+    }
 
     ESP_LOGI(TAG, "界面就绪：主界面 %dx%d，长按中央 %d ms 进入设置",
              APP_UI_H_RES, APP_UI_V_RES, APP_LONGPRESS_MS);

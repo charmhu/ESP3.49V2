@@ -7,10 +7,12 @@
  */
 #pragma once
 
+#ifndef LCD349_DESKTOP
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
+#endif
 
 #define BSP_BOARD_NAME      "ESP32-S3-LCD-3.49 V2.0 (AXS15231B 172x640 QSPI)"
 
@@ -231,9 +233,9 @@
 #define BSP_PIN_RS485_DE        GPIO_NUM_6
 #define BSP_RS485_USE_DE        1               /* 1 = 用 GPIO 控制收发方向 */
 
-#define BSP_RS485_BAUD          115200
+#define BSP_RS485_BAUD          9600
 #define BSP_RS485_SLAVE_ADDR    1               /* 1~247，0 为广播 */
 
 /* 帧间隔判定：Modbus RTU 规定 3.5 个字符时间。
- * 9600 下 1 字符 ≈ 1.15 ms，3.5 字符 ≈ 4 ms，这里留余量取 6 ms。 */
-#define BSP_RS485_FRAME_GAP_MS  6
+ * 9600 下 8N1 的 3.5 字符约 3.65 ms，软件按至少 4 ms 空闲分帧。 */
+#define BSP_RS485_FRAME_GAP_MS  4

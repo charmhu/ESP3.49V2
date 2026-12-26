@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS "main.c"
          "app_ui.c"
+         "hjh_splash.c"
          "bsp_i2c.c"
          "bsp_lcd.c"
          "bsp_rs485.c"
@@ -8,7 +9,9 @@ idf_component_register(
          "fonts/lv_font_zh16.c"
          "fonts/lv_font_zh20.c"
          "fonts/lv_font_zh24.c"
-    INCLUDE_DIRS "." "fonts")
+         "fonts/lv_font_zh_roles20.c"
+    INCLUDE_DIRS "." "fonts"
+    REQUIRES nvs_flash)
 
 # ---------------------------------------------------------------------------
 # lv_mem_psram.c 必须编进 lvgl 自己的归档，不能留在 main 里
